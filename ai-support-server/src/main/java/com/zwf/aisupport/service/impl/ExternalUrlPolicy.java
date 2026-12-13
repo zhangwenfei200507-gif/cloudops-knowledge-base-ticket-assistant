@@ -9,7 +9,6 @@ import java.net.UnknownHostException;
 import java.util.Locale;
 
 final class ExternalUrlPolicy {
-
     URI requirePublicHttpUrl(String rawUrl) throws IOException {
         final URI uri;
         try {

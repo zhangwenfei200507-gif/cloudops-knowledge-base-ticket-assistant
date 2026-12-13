@@ -11,7 +11,6 @@ import java.util.List;
 
 @Mapper
 public interface WebEvidenceSourceMapper {
-
     @Insert("""
         insert into web_evidence_sources (
             evidence_id, title, url, domain, excerpt, credibility_score, source_rank,

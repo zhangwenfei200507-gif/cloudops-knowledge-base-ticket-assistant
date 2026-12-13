@@ -46,7 +46,6 @@ import java.util.regex.Pattern;
 
 @Service
 public class AiAssistantServiceImpl implements AiAssistantService {
-
     private static final Logger log = LoggerFactory.getLogger(AiAssistantServiceImpl.class);
 
     private static final Set<String> BROAD_DOMAIN_TERMS = Set.of(
@@ -173,34 +172,6 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         }
 
         saveQuestionLog(trimmedQuestion, answerVO);
-        return answerVO;
-    }
-
-    @Override
-    public AiAnswerVO askAndCreateTicket(AiAskDTO aiAskDTO) {
-        AiAnswerVO answerVO = findAnswerFromKnowledgeBase(aiAskDTO);
-        if (!Boolean.TRUE.equals(answerVO.getSuggestCreateTicket())) {
-            saveQuestionLog(aiAskDTO.getQuestion(), answerVO);
-            return answerVO;
-        }
-
-        Long currentUserId = CurrentUserUtil.requireCurrentUserId();
-
-        Ticket ticket = new Ticket();
-        ticket.setTitle(generateTicketTitle(aiAskDTO.getQuestion()));
-        ticket.setDescription(aiAskDTO.getQuestion());
-        ticket.setStatus("OPEN");
-        ticket.setPriority(suggestPriority(aiAskDTO.getQuestion()));
-        ticket.setCreatedBy(currentUserId);
-
-        // Create a support ticket when the knowledge base cannot answer the user question.
-        ticketMapper.insert(ticket);
-
-        answerVO.setCreatedTicketId(ticket.getId());
-
-        // Keep the AI answer and the created ticket connected for later review.
-        saveQuestionLog(aiAskDTO.getQuestion(), answerVO);
-
         return answerVO;
     }
 
@@ -522,21 +493,6 @@ public class AiAssistantServiceImpl implements AiAssistantService {
                 .orElse("");
     }
 
-    private String combinedDocumentText(List<DocumentSearchResultVO> documents) {
-        return documents.stream()
-                .map(DocumentSearchResultVO::getContent)
-                .reduce((left, right) -> left + "\n" + right)
-                .orElse("");
-    }
-
-    private String combinedAnswerSourceText(List<AiAnswerSourceVO> sources) {
-        return sources.stream()
-                .map(AiAnswerSourceVO::getPreviewContent)
-                .filter(content -> content != null && !content.isBlank())
-                .reduce((left, right) -> left + "\n" + right)
-                .orElse("");
-    }
-
     private List<DocumentSearchResultVO> findUploadedDocumentAnswer(String question, KnowledgeDocumentVO document) {
         AiQueryPlan contract = queryUnderstandingService.analyze(question);
         List<String> terms = contract.retrievalTerms();
@@ -620,8 +576,9 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         aiQuestionLog.setCreatedTicketId(answerVO.getCreatedTicketId());
 
         aiQuestionLogMapper.insert(aiQuestionLog);
+        answerVO.setQuestionLogId(aiQuestionLog.getId());
         try {
-            knowledgeStewardService.queueAnswerCandidate(answerVO, currentUserId);
+            knowledgeStewardService.curateAnswerLogAsync(aiQuestionLog, answerVO, currentUserId);
         } catch (RuntimeException exception) {
             log.warn("Automatic knowledge candidate queue failed for question log", exception);
         }
@@ -679,33 +636,6 @@ public class AiAssistantServiceImpl implements AiAssistantService {
             return answerVO.getSourceTitle() + " (" + answerVO.getSourceDomain() + ")";
         }
         return answerVO.getSourceTitle();
-    }
-   @Override
-    public List<AiQuestionLogVO> listMyQuestionLogs() {
-        Long currentUserId = CurrentUserUtil.requireCurrentUserId();
-
-        // Users can review their own AI question history.
-        return aiQuestionLogMapper.findByUserId(currentUserId)
-                .stream()
-                .map(this::convertToAiQuestionLogVO)
-                .toList();
-    }
-    @Override
-    public AiDashboardStatsVO getDashboardStats() {
-        CurrentUserUtil.requireAdmin("Only administrators can access AI dashboard stats");
-
-        AiDashboardStatsVO statsVO = new AiDashboardStatsVO();
-        statsVO.setTotalQuestions(aiQuestionLogMapper.countAll());
-        statsVO.setAnsweredByKnowledgeBase(aiQuestionLogMapper.countAnsweredByInternalKnowledge());
-        statsVO.setAnsweredByDocument(aiQuestionLogMapper.countAnsweredByDocument());
-        statsVO.setAnsweredByArticle(aiQuestionLogMapper.countAnsweredByArticle());
-        statsVO.setUnansweredQuestions(aiQuestionLogMapper.countUnansweredQuestions());
-        statsVO.setCreatedTickets(aiQuestionLogMapper.countCreatedTickets());
-        statsVO.setUsefulFeedbackCount(aiQuestionLogMapper.countUsefulFeedback());
-        statsVO.setNotUsefulFeedbackCount(aiQuestionLogMapper.countNotUsefulFeedback());
-        statsVO.setPendingFeedbackCount(aiQuestionLogMapper.countPendingFeedback());
-
-        return statsVO;
     }
     @Override
     public PageVO<KnowledgeGapVO> listKnowledgeGaps(String keyword, String category, String status, Integer page, Integer size) {
@@ -832,6 +762,13 @@ public class AiAssistantServiceImpl implements AiAssistantService {
                 feedbackDTO.getFeedback(),
                 feedbackDTO.getFeedbackComment()
         );
+        aiQuestionLog.setFeedback(feedbackDTO.getFeedback());
+        aiQuestionLog.setFeedbackComment(feedbackDTO.getFeedbackComment());
+        try {
+            knowledgeStewardService.onQuestionLogFeedback(aiQuestionLog);
+        } catch (RuntimeException exception) {
+            log.warn("Feedback-driven knowledge curation hook failed for logId={}", id, exception);
+        }
     }
     private AiQuestionLogVO convertToAiQuestionLogVO(AiQuestionLog aiQuestionLog) {
         AiQuestionLogVO vo = new AiQuestionLogVO();
@@ -888,36 +825,6 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         trace.setTotalLatencyMs(log.getTotalLatencyMs());
         trace.setStages(List.of());
         return trace;
-    }
-    private String generateTicketTitle(String question) {
-        String trimmedQuestion = question.trim();
-        if (trimmedQuestion.length() <= 90) {
-            return "AI: " + trimmedQuestion;
-        }
-
-        // Keep generated ticket titles short enough for the database title limit.
-        return "AI: " + trimmedQuestion.substring(0, 87) + "...";
-    }
-
-    private String suggestPriority(String question) {
-        String normalizedQuestion = question.toLowerCase();
-
-        if (normalizedQuestion.contains("production")
-                || normalizedQuestion.contains("urgent")
-                || normalizedQuestion.contains("down")
-                || normalizedQuestion.contains("cannot login")
-                || normalizedQuestion.contains("security")) {
-            return "HIGH";
-        }
-
-        if (normalizedQuestion.contains("question")
-                || normalizedQuestion.contains("how to")
-                || normalizedQuestion.contains("guide")) {
-            return "LOW";
-        }
-
-        // Default to MEDIUM when the assistant cannot confidently classify urgency.
-        return "MEDIUM";
     }
 
     private AiAnswerVO buildKnowledgeBasedAnswer(String question, AiQueryPlan contract, List<KnowledgeArticle> articles) {

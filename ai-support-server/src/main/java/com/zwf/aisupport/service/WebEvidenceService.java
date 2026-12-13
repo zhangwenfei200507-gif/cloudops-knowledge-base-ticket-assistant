@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Optional;
 
 public interface WebEvidenceService {
-
     Optional<WebEvidence> searchAndStoreEvidence(String question, Long userId);
 
     WebEvidence storeModelGeneratedEvidence(String question, String answer, Long userId);

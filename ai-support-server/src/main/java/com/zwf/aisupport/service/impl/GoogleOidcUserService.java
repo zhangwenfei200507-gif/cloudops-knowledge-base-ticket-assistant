@@ -10,7 +10,6 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class GoogleOidcUserService implements OAuth2UserService<OidcUserRequest, OidcUser> {
-
     private final OidcUserService delegate = new OidcUserService();
 
     @Override

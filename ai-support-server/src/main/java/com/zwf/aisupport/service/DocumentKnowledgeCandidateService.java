@@ -7,7 +7,6 @@ import com.zwf.aisupport.vo.PageVO;
 import java.util.List;
 
 public interface DocumentKnowledgeCandidateService {
-
     PageVO<DocumentKnowledgeCandidateVO> listAll(String keyword, String status, String category, Integer page, Integer size);
 
     KnowledgeArticleVO approveToArticle(Long id);

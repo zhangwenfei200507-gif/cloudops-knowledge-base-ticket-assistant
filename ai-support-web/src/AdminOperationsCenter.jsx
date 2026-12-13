@@ -6,20 +6,16 @@ import {
   Bell,
   BookOpen,
   Bot,
-  CalendarDays,
   ChevronDown,
   CircleHelp,
   Cloud,
-  Code2,
   Database,
   Eye,
   FileText,
   Gauge,
-  GitBranch,
   Globe2,
   Home,
   Menu,
-  Megaphone,
   Maximize2,
   Minimize2,
   Network,
@@ -29,7 +25,6 @@ import {
   Server,
   Settings,
   ShieldCheck,
-  SlidersHorizontal,
   Target,
   Ticket,
   Upload,
@@ -38,6 +33,7 @@ import {
 } from 'lucide-react';
 import AdminUserManagement from './components/AdminUserManagement';
 import { CloudOpsMark } from './SignIn';
+import { LanguageSwitch, useI18n } from './i18n/LanguageContext';
 import {
   approveDocumentKnowledgeCandidate,
   approveKnowledgeStewardTask,
@@ -51,6 +47,7 @@ import {
   askAiQuestion,
   closeTicket,
   createArticleFromKnowledgeGap,
+  curateAiQuestionLog,
   deleteDocumentKnowledgeCandidate,
   deleteAiQuestionLog,
   deleteKnowledgeGap,
@@ -63,6 +60,7 @@ import {
   getDocumentChunks,
   getKnowledgeDocument,
   getKnowledgeGaps,
+  getKnowledgeStewardSummary,
   getKnowledgeStewardTasks,
   getKnowledgeArticles,
   getKnowledgeDocuments,
@@ -78,6 +76,8 @@ import {
   rejectKnowledgeStewardTask,
   rejectWebEvidence,
   resolveTicket,
+  reverifyKnowledgeStewardTask,
+  rollbackKnowledgeStewardTask,
   runKnowledgeSteward,
   searchDocumentChunks,
   searchKnowledgeArticles,
@@ -108,7 +108,6 @@ const fallbackData = {
     { key: 'openTickets', label: 'Open Tickets', value: '—', trend: 'Unavailable', trendType: 'neutral', detail: 'Waiting for live ticket data', icon: 'ticket' },
   ],
   knowledgeCore: { categories: [], trustedSources: null },
-  ingestionPipeline: { steps: [], recentJobs: [] },
   externalEvidence: {
     queue: [],
     summary: { searches: 0, usefulEvidence: 0, convertedToArticles: 0, pendingReview: 0 },
@@ -150,7 +149,6 @@ const fallbackData = {
       maxWebResults: null,
     },
   },
-  adminTip: 'Review high priority knowledge gaps and convert valuable web evidence into internal articles to improve answer quality.',
 };
 
 const metricIconMap = {
@@ -249,6 +247,17 @@ function statusText(status) {
   const normalized = String(status).toUpperCase();
   if (normalized === 'WEB_SEARCH') return 'Web Search';
   if (normalized === 'LLM_GENERATED') return 'Model Fallback';
+  if (normalized === 'AUTO_PUBLISHED') return 'Auto Published';
+  if (normalized === 'QUARANTINED') return 'Quarantined';
+  if (normalized === 'SKIPPED_DUPLICATE') return 'Duplicate Skipped';
+  if (normalized === 'ROLLED_BACK') return 'Rolled Back';
+  if (normalized === 'CROSS_VERIFIED_LLM') return 'Cross-Verified LLM';
+  if (normalized === 'VERIFIED_WEB') return 'Verified Web';
+  if (normalized === 'VERIFIED_INTERNAL') return 'Verified Internal';
+  if (normalized === 'UNVERIFIED_LLM') return 'Unverified LLM';
+  if (normalized === 'CONFLICT_DETECTED') return 'Conflict Detected';
+  if (normalized === 'FLAGGED_BY_FEEDBACK') return 'Flagged by Feedback';
+  if (normalized === 'SELF_CHECK_FAILED') return 'Self-Check Failed';
   return status.replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
@@ -290,22 +299,6 @@ function formatCount(value) {
   return numberValue(value).toLocaleString('en-US');
 }
 
-function MiniButton({ children, onClick }) {
-  return <button className="adminMiniButton" type="button" onClick={onClick}>{children}</button>;
-}
-
-function Section({ number, title, action, onAction, children, className = '', id }) {
-  return (
-    <section className={`adminSection ${className}`} id={id}>
-      <div className="adminSectionHeader">
-        <h2><span>{number}.</span> {title}</h2>
-        {action && <MiniButton onClick={onAction}>{action}</MiniButton>}
-      </div>
-      {children}
-    </section>
-  );
-}
-
 function EmptyState({ text }) {
   return <div className="adminEmptyState">{text}</div>;
 }
@@ -338,7 +331,7 @@ function ReviewPager({ page, pageCount, total, onPageChange, showSinglePage = fa
     <div className="libraryPager reviewPager">
       <button type="button" disabled={safePage <= 1} onClick={() => onPageChange(Math.max(1, safePage - 1))}>Previous</button>
       {pages.map((number) => <button key={number} type="button" className={number === safePage ? 'active' : ''} aria-current={number === safePage ? 'page' : undefined} onClick={() => onPageChange(number)}>{number}</button>)}
-      <span>Showing {firstItem}–{lastItem} of {total}</span>
+      <span>{`Showing ${firstItem}–${lastItem} of ${total}`}</span>
       <button type="button" disabled={safePage >= safePageCount} onClick={() => onPageChange(Math.min(safePageCount, safePage + 1))}>Next</button>
     </div>
   );
@@ -357,100 +350,6 @@ function MetricCard({ metric, onClick }) {
         <small>{metric.detail}</small>
       </div>
     </button>
-  );
-}
-
-function KnowledgeCore({ data }) {
-  const categories = data?.categories ?? [];
-  const trusted = data?.trustedSources ?? { domainCount: 0, coveragePercent: 0 };
-
-  return (
-    <>
-      <div className="knowledgeCoreGrid">
-        {categories.map((item) => {
-          const Icon = categoryIconMap[item.category] || FileText;
-          return (
-            <article className="knowledgeCategoryCard" key={item.category}>
-              <Icon size={22} />
-              <strong>{item.category}</strong>
-              <small>{formatCount(item.articleCount)} Articles</small>
-              <div className="dualProgress">
-                <span>{item.coveragePercent}%</span>
-                <div><i style={{ width: `${item.coveragePercent}%` }} /></div>
-                <span>{item.freshnessPercent}%</span>
-              </div>
-            </article>
-          );
-        })}
-      </div>
-      <div className="trustedSourcesStrip">
-        <Globe2 size={28} />
-        <strong>Trusted Sources</strong>
-        <span>{formatCount(trusted.domainCount)} Domains</span>
-        <div><i style={{ width: `${trusted.coveragePercent}%` }} /></div>
-        <b>{trusted.coveragePercent}%</b>
-      </div>
-    </>
-  );
-}
-
-function IngestionPipeline({ data }) {
-  const jobs = data?.recentJobs ?? [];
-
-  return (
-    <>
-      <div className="pipelineSteps">
-        {(data?.steps ?? []).map((step) => (
-          <div className={`pipelineStep ${step.status === 'COMPLETED' ? 'done' : 'waiting'}`} key={step.name}>
-            <span>{step.status === 'COMPLETED' ? 'OK' : '...'}</span>
-            <p>{step.name}</p>
-          </div>
-        ))}
-      </div>
-      <Table
-        columns={['Document', 'Type', 'Status', 'Chunks', 'Embeddings', 'Time']}
-        empty="No uploaded documents yet."
-        rows={jobs.map((job) => [
-          job.document,
-          job.type,
-          <span className={`statusPill ${job.status?.toLowerCase()}`}>{job.status}</span>,
-          job.chunks ?? '-',
-          job.embeddings ?? '-',
-          job.timeAgo,
-        ])}
-      />
-    </>
-  );
-}
-
-function ExternalEvidence({ data, onOpen, onView }) {
-  const queue = data?.queue ?? [];
-  const summary = data?.summary ?? {};
-
-  return (
-    <div className="webEvidenceSummaryPanel">
-      <Table
-        columns={['Question', 'Domain', 'Credibility', 'Status', 'Action']}
-        empty="No external evidence waiting for review."
-        rows={queue.map((item) => [
-          item.queryTopic,
-          item.topDomain,
-          item.credibility,
-          <span className="reviewPill">{statusText(item.status)}</span>,
-          <button className="iconOnlyButton" type="button" onClick={() => onView?.(item.evidenceId)}><Eye size={14} /></button>,
-        ])}
-      />
-      <div className="summaryBox">
-        <strong>Web Evidence Summary <span>(All time)</span></strong>
-        <div>
-          <p><b>{summary.searches ?? 0}</b><span>Searches</span></p>
-          <p><b>{summary.usefulEvidence ?? 0}</b><span>Useful Evidence</span></p>
-          <p><b>{summary.convertedToArticles ?? 0}</b><span>Converted to Articles</span></p>
-          <p><b className="dangerText">{summary.pendingReview ?? 0}</b><span>Pending Review</span></p>
-        </div>
-        <button type="button" onClick={onOpen}>Open Web Evidence</button>
-      </div>
-    </div>
   );
 }
 
@@ -507,7 +406,7 @@ function WebEvidenceWorkspace({
       <div className="webEvidenceReviewGrid">
         <div className="webEvidenceQueue">
           <div className="libraryToolbar">
-            <strong>{pageMeta.total} Evidence Records</strong>
+            <strong>{`${pageMeta.total} Evidence Records`}</strong>
             <input aria-label="Filter evidence records" value={filterKeyword} placeholder="Filter evidence..." onChange={(event) => onFilterKeywordChange(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') onSearchFilter(); }} />
             <select aria-label="Filter evidence by category" value={categoryFilter} onChange={(event) => onCategoryFilterChange(event.target.value)}><option value="">All Categories</option>{[...Object.keys(categoryIconMap), 'General'].map((category) => <option key={category} value={category}>{category}</option>)}</select>
             <select value={statusFilter} onChange={(event) => onStatusFilterChange(event.target.value)}>
@@ -525,9 +424,9 @@ function WebEvidenceWorkspace({
           </div>
           {evidence.length ? evidence.map((item) => (
             <button className={selectedEvidence?.id === item.id ? 'active' : ''} type="button" key={item.id} onClick={() => onSelect(item)}>
-              <strong>{item.evidenceOrigin === 'LLM_GENERATED' ? `AI-generated answer: ${item.question}` : item.title || item.question}</strong>
-              <span>{item.evidenceOrigin === 'LLM_GENERATED' ? 'AI fallback · No web source' : item.domain || 'Unknown domain'} · {statusText(item.status)} · {item.category || 'General'}</span>
-              <p>{item.question}</p>
+              <strong data-no-i18n="true">{item.evidenceOrigin === 'LLM_GENERATED' ? item.question : item.title || item.question}</strong>
+              <span>{`${item.evidenceOrigin === 'LLM_GENERATED' ? 'AI fallback · No web source' : item.domain || 'Unknown domain'} · ${statusText(item.status)} · ${item.category || 'General'}`}</span>
+              <p data-no-i18n="true">{item.question}</p>
             </button>
           )) : <EmptyState text="No external evidence yet. Ask an unknown question or run a manual web search." />}
           <ReviewPager page={pageMeta.page} pageCount={pageMeta.pageCount} total={pageMeta.total} onPageChange={onPageChange} />
@@ -538,8 +437,8 @@ function WebEvidenceWorkspace({
             <>
               <div className="knowledgeReaderHeader">
                 <span>{selectedEvidence.evidenceOrigin === 'LLM_GENERATED' ? 'AI-GENERATED CANDIDATE · NOT WEB EVIDENCE' : 'WEB EVIDENCE'}</span>
-                <strong>{selectedEvidence.evidenceOrigin === 'LLM_GENERATED' ? selectedEvidence.suggestedArticleTitle || selectedEvidence.question : selectedEvidence.title || selectedEvidence.question}</strong>
-                <small>{selectedEvidence.evidenceOrigin === 'LLM_GENERATED' ? 'OpenAI fallback · No external source' : selectedEvidence.domain || 'Unknown domain'} · {statusText(selectedEvidence.status)} · {formatDateTime(selectedEvidence.createdTime)}</small>
+                <strong data-no-i18n="true">{selectedEvidence.evidenceOrigin === 'LLM_GENERATED' ? selectedEvidence.suggestedArticleTitle || selectedEvidence.question : selectedEvidence.title || selectedEvidence.question}</strong>
+                <small>{`${selectedEvidence.evidenceOrigin === 'LLM_GENERATED' ? 'OpenAI fallback · No external source' : selectedEvidence.domain || 'Unknown domain'} · ${statusText(selectedEvidence.status)} · ${formatDateTime(selectedEvidence.createdTime)}`}</small>
                 <div className="readerActions">
                   {selectedEvidence.url && <button type="button" onClick={() => window.open(selectedEvidence.url, '_blank', 'noopener,noreferrer')}>Open Source</button>}
                   <button type="button" onClick={() => navigator.clipboard.writeText(selectedEvidence.suggestedArticleContent || selectedEvidence.extractedContent || '')}>{selectedEvidence.evidenceOrigin === 'LLM_GENERATED' ? 'Copy Draft' : 'Copy Evidence'}</button>
@@ -576,10 +475,10 @@ function WebEvidenceWorkspace({
                 {selectedEvidence.sources?.length ? selectedEvidence.sources.map((source) => (
                   <div className="evidenceSourceRow" key={source.id || source.url}>
                     <div>
-                      <strong>{source.title || source.domain || 'Untitled source'}</strong>
-                      <span>{source.domain || 'Unknown domain'} · {source.sourceType || 'SOURCE'} · {source.officialSource ? 'Official' : 'Technical source'}</span>
+                      <strong data-no-i18n="true">{source.title || source.domain || 'Untitled source'}</strong>
+                      <span>{`${source.domain || 'Unknown domain'} · ${source.sourceType || 'SOURCE'} · ${source.officialSource ? 'Official' : 'Technical source'}`}</span>
                     </div>
-                    <small>{source.publishedTime ? `Published ${formatDateTime(source.publishedTime)}` : 'Published date unknown'} · Retrieved {formatDateTime(source.retrievedTime)}</small>
+                    <small>{`${source.publishedTime ? `Published ${formatDateTime(source.publishedTime)}` : 'Published date unknown'} · Retrieved ${formatDateTime(source.retrievedTime)}`}</small>
                     {source.url && <a href={source.url} target="_blank" rel="noreferrer">Open source</a>}
                   </div>
                 )) : <EmptyState text={selectedEvidence.evidenceOrigin === 'LLM_GENERATED' ? 'No external sources were used. This answer came from model fallback and must be independently verified.' : 'No source-level records were saved for this evidence.'} />}
@@ -643,7 +542,7 @@ function KnowledgeGaps({ data, onView, onDelete, keyword, onKeywordChange, onSea
   return (
     <>
       <div className="libraryToolbar gapToolbar">
-        <strong>{pageMeta.total} Gap Records</strong>
+        <strong>{`${pageMeta.total} Gap Records`}</strong>
         <input className="librarySearch compact" value={keyword} placeholder="Search gaps..." onChange={(event) => onKeywordChange(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') onSearch(); }} />
         <select aria-label="Filter gaps by category" value={category} onChange={(event) => onCategoryChange(event.target.value)}><option value="">All categories</option>{['Auth / JWT', 'Redis Cache', 'PostgreSQL', 'Docker', 'Kubernetes', 'Incident SOP', 'Ticket Rules', 'Customer Templates', 'General'].map((item) => <option key={item}>{item}</option>)}</select>
         <select aria-label="Filter gaps by review status" value={status} onChange={(event) => onStatusChange(event.target.value)}><option value="">All status</option><option value="OPEN">Open</option><option value="REVIEWED">Reviewed</option></select>
@@ -676,69 +575,6 @@ function Tickets({ data }) {
   ]);
 
   return <Table columns={['Title', 'Priority', 'Created', 'Owner', 'SLA']} rows={rows} empty="No open escalation tickets." />;
-}
-
-function Analytics({ data }) {
-  const categories = data?.topCategoriesByQuestions ?? [];
-
-  return (
-    <div className="analyticsGrid">
-      <div className="usefulnessBlock">
-        <div className="donutRing muted" style={{ '--value': `${Math.max(data?.usefulnessPercent ?? 0, 8)}%` }}>
-          <b>{data?.usefulnessPercent ?? 0}%</b>
-          <span>Useful</span>
-        </div>
-        <div>
-          <p><i className="greenDot" />Useful <b>{data?.usefulCount ?? 0}</b></p>
-          <p><i className="goldDot" />Partially Useful <b>{data?.partiallyUsefulCount ?? 0}</b></p>
-          <p><i className="redDot" />Not Useful <b>{data?.notUsefulCount ?? 0}</b></p>
-        </div>
-      </div>
-      <div className="trendBlock">
-        <h3>Coverage Trend</h3>
-        <div className="trendLine"><span style={{ width: `${Math.max(data?.coverageTrend ?? 0, 10)}%` }} /></div>
-        <b>{data?.coverageTrend ?? 0}%</b>
-      </div>
-      <div>
-        <h3>Top Categories by Questions</h3>
-        {categories.length ? categories.map((category) => (
-          <div className="categoryBar" key={category.category}>
-            <span>{category.category}</span>
-            <div><i style={{ width: `${category.percent}%` }} /></div>
-            <b>{category.percent}%</b>
-          </div>
-        )) : <EmptyState text="No question category data yet." />}
-      </div>
-    </div>
-  );
-}
-
-function ModelControls({ data }) {
-  const profile = data?.modelProfile ?? {};
-  const retrieval = data?.retrievalStrategy ?? {};
-  const web = data?.webSearchSettings ?? {};
-
-  return (
-    <div className="controlsGrid">
-      <InfoGroup title="Model Profile" rows={[
-        ['Primary Model', profile.primaryModel],
-        ['Embedding Model', profile.embeddingModel],
-        ['Reranker Model', profile.rerankerModel],
-        ['Status', statusText(profile.status)],
-      ]} />
-      <InfoGroup title="Retrieval Strategy" rows={[
-        ['Top-K Documents', retrieval.topKDocuments],
-        ['Top-K Articles', retrieval.topKArticles],
-        ['Top-K Web Evidence', retrieval.topKWebEvidence],
-        ['Reranker Enabled', retrieval.rerankerEnabled ? 'On' : 'Off'],
-      ]} />
-      <InfoGroup title="Web Search Settings" rows={[
-        ['Web Fallback Threshold', web.webFallbackThreshold],
-        ['Trusted Domains', web.trustedDomains],
-        ['Max Web Results', web.maxWebResults],
-      ]} />
-    </div>
-  );
 }
 
 function InfoGroup({ title, rows }) {
@@ -837,7 +673,7 @@ function KnowledgeReader({ article, chunks, actions }) {
       <article className="knowledgeReader">
         <div className="knowledgeReaderHeader">
           <span>ARTICLE</span>
-          <strong>{article.title}</strong>
+          <strong data-no-i18n="true">{article.title}</strong>
           <small>{article.category || 'Uncategorized'} · {formatDateTime(article.updatedTime || article.createdTime)}</small>
           {actions && <div className="readerActions">{actions}</div>}
         </div>
@@ -850,14 +686,14 @@ function KnowledgeReader({ article, chunks, actions }) {
     <div className="knowledgeReader">
       <div className="knowledgeReaderHeader">
         <span>DOCUMENT CHUNKS</span>
-        <strong>{chunks.length} searchable chunks</strong>
+        <strong>{`${chunks.length} searchable chunks`}</strong>
         <small>These are the exact passages used by document retrieval.</small>
         {actions && <div className="readerActions">{actions}</div>}
       </div>
       <div className="chunkList">
         {chunks.map((chunk) => (
           <article key={chunk.id || chunk.chunkIndex}>
-            <b>Chunk {chunk.chunkIndex}</b>
+            <b>{`Chunk ${chunk.chunkIndex}`}</b>
             <KnowledgeContentBlock content={chunk.content} />
           </article>
         ))}
@@ -902,6 +738,7 @@ function CapabilityNotice({ title, description }) {
 }
 
 function AdminOperationsCenter() {
+  const { t } = useI18n();
   const [adminRoute, setAdminRoute] = useState(() => parseAdminRoute());
   const [data, setData] = useState(fallbackData);
   const [loadState, setLoadState] = useState('loading');
@@ -936,6 +773,8 @@ function AdminOperationsCenter() {
   const [reviewQueueTab, setReviewQueueTab] = useState('steward');
   const [stewardTasks, setStewardTasks] = useState([]);
   const [selectedStewardTask, setSelectedStewardTask] = useState(null);
+  const [stewardSummary, setStewardSummary] = useState(null);
+  const [stewardStatus, setStewardStatus] = useState('');
   const [stewardCategory, setStewardCategory] = useState('');
   const [stewardPageInfo, setStewardPageInfo] = useState(() => pageInfo(null, REVIEW_PAGE_SIZE));
   const [stewardPage, setStewardPage] = useState(1);
@@ -1326,11 +1165,6 @@ function AdminOperationsCenter() {
     }
   };
 
-  const openRetrievalIndex = async () => {
-    openModal('retrievalIndex');
-    await loadAdminChunks(1);
-  };
-
   const loadDocumentCandidates = async (page = candidatePage, filters = {}) => {
     setActionStatus({ type: 'loading', text: 'Loading document learning candidates...' });
     try {
@@ -1351,16 +1185,22 @@ function AdminOperationsCenter() {
   };
 
   const loadStewardTasks = async (page = stewardPage, filters = {}) => {
-    setActionStatus({ type: 'loading', text: 'Loading AI knowledge curation tasks...' });
+    setActionStatus({ type: 'loading', text: t('正在加载知识整理 Agent 自治记录与可信度统计...', 'Loading Knowledge Curation Agent records and trust metrics...') });
     try {
-      const result = await getKnowledgeStewardTasks({
-        page,
-        size: REVIEW_PAGE_SIZE,
-        status: 'NEEDS_ADMIN_REVIEW',
-        targetDomain: filters.category ?? stewardCategory,
-      });
+      const targetStatus = filters.status !== undefined ? filters.status : stewardStatus;
+      const targetDomain = filters.category !== undefined ? filters.category : stewardCategory;
+      const [result, summary] = await Promise.all([
+        getKnowledgeStewardTasks({
+          page,
+          size: REVIEW_PAGE_SIZE,
+          status: targetStatus,
+          targetDomain,
+        }),
+        getKnowledgeStewardSummary().catch(() => null),
+      ]);
       const items = pageItems(result);
       setStewardTasks(items);
+      if (summary) setStewardSummary(summary);
       setSelectedStewardTask((current) => current && items.some((item) => item.id === current.id)
         ? items.find((item) => item.id === current.id)
         : items[0] ?? null);
@@ -1374,15 +1214,85 @@ function AdminOperationsCenter() {
   };
 
   const runKnowledgeCuration = async () => {
-    if (!window.confirm('Run the AI Knowledge Steward on pending evidence and answer logs? This may use model tokens for eligible tasks.')) return;
+    if (!window.confirm(t(
+      '立即运行自主知识整理 Agent？高可信回答记录将通过多工具核验与自检后免人工审核直接归纳进知识库，低可信或存在冲突的内容将自动隔离保护。',
+      'Run the Autonomous Knowledge Curation Agent now? High-trust AI answers will be verified, refactored, and auto-published without manual review; low-trust or conflicting items will be quarantined.'
+    ))) return;
     setStewardRunning(true);
-    setActionStatus({ type: 'loading', text: 'The AI Knowledge Steward is evaluating pending knowledge...' });
+    setActionStatus({ type: 'loading', text: t('自主知识整理 Agent 正在执行检索定位、外部核验、冲突检测与高可信自动归档...', 'Agent is running lookup, external verification, conflict checks, and autonomous publication...') });
     try {
       const result = await runKnowledgeSteward(20);
       await loadStewardTasks(1);
+      loadOperationsCenter();
       setActionStatus({
         type: 'success',
-        text: `Curation finished. ${result?.createdTasks ?? 0} review task(s) created; ${result?.llmCallsAllowed ?? 0} model call(s) allowed. Nothing was published automatically.`,
+        text: t(
+          `Agent 整理完成：自动归档入库 ${result?.autoPublishedCount ?? 0} 条，安全隔离 ${result?.quarantinedCount ?? 0} 条，重复跳过 ${result?.skippedDuplicateCount ?? 0} 条，模型调用 ${result?.llmCallsAllowed ?? 0} 次。`,
+          `Curation finished: ${result?.autoPublishedCount ?? 0} auto-published, ${result?.quarantinedCount ?? 0} quarantined, ${result?.skippedDuplicateCount ?? 0} duplicate-skipped, ${result?.llmCallsAllowed ?? 0} LLM call(s).`
+        ),
+      });
+    } catch (error) {
+      setActionStatus({ type: 'error', text: error.message });
+    } finally {
+      setStewardRunning(false);
+    }
+  };
+
+  const reverifyStewardTask = async (task = selectedStewardTask) => {
+    if (!task) return;
+    setStewardRunning(true);
+    setActionStatus({ type: 'loading', text: t('Agent 正在重新执行外部权威资料交叉核验与可信度评估...', 'Agent is re-running external verification and trust evaluation...') });
+    try {
+      const updated = await reverifyKnowledgeStewardTask(task.id);
+      await loadStewardTasks(stewardPage);
+      if (updated) setSelectedStewardTask(updated);
+      loadOperationsCenter();
+      setActionStatus({
+        type: 'success',
+        text: updated?.status === 'AUTO_PUBLISHED'
+          ? t(`核验通过（可信度 ${updated.trustScore}），已免审核自动归纳进知识库并重建语义分块。`, `Verified (trust ${updated.trustScore}) and auto-published into the Knowledge Library with rebuilt chunks.`)
+          : t(`重新核验完成，当前状态：${statusText(updated?.status)}（可信度 ${updated?.trustScore ?? '-'}）。`, `Re-verification complete. Status: ${statusText(updated?.status)} (trust ${updated?.trustScore ?? '-'}).`),
+      });
+    } catch (error) {
+      setActionStatus({ type: 'error', text: error.message });
+    } finally {
+      setStewardRunning(false);
+    }
+  };
+
+  const rollbackStewardTask = async (task = selectedStewardTask) => {
+    if (!task) return;
+    if (!window.confirm(t(
+      `确认回滚「${task.proposalTitle}」对知识库的变更？系统将自动恢复文章修改前快照（或归档本次新建知识包）并重建检索分块。`,
+      `Rollback changes from "${task.proposalTitle}"? The previous Knowledge Pack snapshot will be restored (or the newly created pack archived) and chunks rebuilt.`
+    ))) return;
+    setStewardRunning(true);
+    setActionStatus({ type: 'loading', text: t('正在执行知识库快照回滚与语义分块重建...', 'Rolling back Knowledge Pack snapshot and rebuilding semantic chunks...') });
+    try {
+      const updated = await rollbackKnowledgeStewardTask(task.id);
+      await loadStewardTasks(stewardPage);
+      if (updated) setSelectedStewardTask(updated);
+      loadOperationsCenter();
+      setActionStatus({ type: 'success', text: t('已安全回滚知识库变更并重建检索索引。', 'Knowledge Pack change rolled back and chunks rebuilt.') });
+    } catch (error) {
+      setActionStatus({ type: 'error', text: error.message });
+    } finally {
+      setStewardRunning(false);
+    }
+  };
+
+  const curateSelectedAiLog = async (log = selectedAiLog) => {
+    if (!log?.id) return;
+    setStewardRunning(true);
+    setActionStatus({ type: 'loading', text: t('知识整理 Agent 正在核验并整理该条 AI 回答记录...', 'Agent is verifying and curating this AI answer record...') });
+    try {
+      const task = await curateAiQuestionLog(log.id);
+      loadOperationsCenter();
+      setActionStatus({
+        type: 'success',
+        text: task?.status === 'AUTO_PUBLISHED'
+          ? t(`Agent 已免审核自动归纳入库（可信度 ${task.trustScore} · ${task.trustGrade}）→ ${task.targetArticleTitle || task.proposalTitle}`, `Auto-published by Agent (trust ${task.trustScore} · ${task.trustGrade}) -> ${task.targetArticleTitle || task.proposalTitle}`)
+          : t(`Agent 已完成评估：${statusText(task?.status)}（可信度 ${task?.trustScore ?? '-'}）。${task?.warnings || ''}`, `Agent evaluation finished: ${statusText(task?.status)} (trust ${task?.trustScore ?? '-'}). ${task?.warnings || ''}`),
       });
     } catch (error) {
       setActionStatus({ type: 'error', text: error.message });
@@ -1393,15 +1303,15 @@ function AdminOperationsCenter() {
 
   const reviewStewardTask = async (action, task = selectedStewardTask) => {
     if (!task) return;
-    if (action === 'approve' && !window.confirm(`Approve the curated proposal "${task.proposalTitle}" and reorganize the target Knowledge Pack?`)) return;
-    if (action === 'reject' && !window.confirm('Reject this AI-curated knowledge proposal?')) return;
-    setActionStatus({ type: 'loading', text: `${action === 'approve' ? 'Publishing reviewed knowledge' : 'Rejecting proposal'}...` });
+    if (action === 'approve' && !window.confirm(t(`强制采纳「${task.proposalTitle}」并重构目标 Knowledge Pack？`, `Approve "${task.proposalTitle}" and reorganize the target Knowledge Pack?`))) return;
+    if (action === 'reject' && !window.confirm(t('拒绝此条知识整理记录？', 'Reject this knowledge curation record?'))) return;
+    setActionStatus({ type: 'loading', text: action === 'approve' ? t('正在归档并重构知识包...', 'Publishing and reorganizing Knowledge Pack...') : action === 'archive' ? t('正在归档记录...', 'Archiving record...') : t('正在拒绝记录...', 'Rejecting record...') });
     try {
       if (action === 'approve') await approveKnowledgeStewardTask(task.id);
       else if (action === 'reject') await rejectKnowledgeStewardTask(task.id);
       else await archiveKnowledgeStewardTask(task.id);
       await loadStewardTasks(stewardPage);
-      setActionStatus({ type: 'success', text: action === 'approve' ? 'Knowledge approved, reorganized, and re-indexed.' : `Proposal ${action}d.` });
+      setActionStatus({ type: 'success', text: action === 'approve' ? t('知识已采纳、重构并重建语义分块。', 'Knowledge approved, reorganized, and re-indexed.') : t(`操作已完成（${action}）。`, `Record ${action}d.`) });
       loadOperationsCenter();
     } catch (error) {
       setActionStatus({ type: 'error', text: error.message });
@@ -1628,20 +1538,6 @@ function AdminOperationsCenter() {
     await loadWebEvidence();
   };
 
-  const viewWebEvidenceFromSummary = async (evidenceId) => {
-    navigateAdmin('/admin/web-evidence');
-    setActionStatus({ type: 'loading', text: 'Opening external evidence record...' });
-    try {
-      const result = await getWebEvidence();
-      const loadedEvidence = pageItems(result);
-      setWebEvidence(loadedEvidence);
-      setSelectedEvidence(loadedEvidence.find((item) => item.id === evidenceId) ?? loadedEvidence[0] ?? null);
-      setActionStatus({ type: '', text: '' });
-    } catch (error) {
-      setActionStatus({ type: 'error', text: error.message });
-    }
-  };
-
   const submitWebEvidenceSearch = async (event) => {
     event.preventDefault();
     const question = webEvidenceSearch.trim();
@@ -1668,7 +1564,10 @@ function AdminOperationsCenter() {
 
   const approveSelectedEvidence = async (evidence) => {
     if (!evidence) return;
-    const confirmed = window.confirm(`Convert "${evidence.suggestedArticleTitle || evidence.title}" into a published knowledge article?`);
+    const confirmed = window.confirm(t(
+      `确认将「${evidence.suggestedArticleTitle || evidence.title}」转化为已发布的内部知识文章？`,
+      `Convert "${evidence.suggestedArticleTitle || evidence.title}" into a published knowledge article?`
+    ));
     if (!confirmed) return;
 
     setActionStatus({ type: 'loading', text: 'Converting web evidence into an internal knowledge article...' });
@@ -1684,7 +1583,10 @@ function AdminOperationsCenter() {
 
   const rejectSelectedEvidence = async (evidence) => {
     if (!evidence) return;
-    const confirmed = window.confirm(`Reject web evidence from "${evidence.domain || 'this source'}"?`);
+    const confirmed = window.confirm(t(
+      `确认拒绝来自「${evidence.domain || '该来源'}」的外部证据？`,
+      `Reject web evidence from "${evidence.domain || 'this source'}"?`
+    ));
     if (!confirmed) return;
 
     setActionStatus({ type: 'loading', text: 'Rejecting external evidence...' });
@@ -1700,7 +1602,10 @@ function AdminOperationsCenter() {
 
   const archiveSelectedEvidence = async (evidence) => {
     if (!evidence) return;
-    const confirmed = window.confirm(`Archive web evidence "${evidence.title || evidence.question}"? It will be hidden from the active review queue.`);
+    const confirmed = window.confirm(t(
+      `确认归档外部证据「${evidence.title || evidence.question}」？归档后将从待处理队列中隐藏。`,
+      `Archive web evidence "${evidence.title || evidence.question}"? It will be hidden from the active review queue.`
+    ));
     if (!confirmed) return;
 
     setActionStatus({ type: 'loading', text: 'Archiving external evidence...' });
@@ -1716,7 +1621,10 @@ function AdminOperationsCenter() {
 
   const deleteSelectedEvidence = async (evidence) => {
     if (!evidence) return;
-    const confirmed = window.confirm(`Permanently delete rejected evidence "${evidence.title || evidence.question}"?`);
+    const confirmed = window.confirm(t(
+      `确认永久删除已拒绝的外部证据「${evidence.title || evidence.question}」？`,
+      `Permanently delete rejected evidence "${evidence.title || evidence.question}"?`
+    ));
     if (!confirmed) return;
 
     setActionStatus({ type: 'loading', text: 'Deleting rejected evidence...' });
@@ -1734,8 +1642,14 @@ function AdminOperationsCenter() {
     if (!candidate) return;
     const reorganizesExisting = ['REORGANIZE_KNOWLEDGE', 'MERGE_ARTICLE'].includes(candidate.suggestedAction);
     const confirmed = window.confirm(reorganizesExisting
-      ? `Reorganize "${candidate.suggestedArticleTitle || 'the closest Knowledge Pack'}" with this reviewed knowledge?`
-      : `Create a new Knowledge Pack from "${candidate.title}"?`);
+      ? t(
+        `确认使用该候选知识融合重构「${candidate.suggestedArticleTitle || '最相近的知识包'}」？`,
+        `Reorganize "${candidate.suggestedArticleTitle || 'the closest Knowledge Pack'}" with this reviewed knowledge?`
+      )
+      : t(
+        `确认基于「${candidate.title}」新建一个知识包？`,
+        `Create a new Knowledge Pack from "${candidate.title}"?`
+      ));
     if (!confirmed) return;
 
     setActionStatus({ type: 'loading', text: 'Reorganizing durable knowledge...' });
@@ -1751,7 +1665,10 @@ function AdminOperationsCenter() {
 
   const rejectSelectedDocumentCandidate = async (candidate) => {
     if (!candidate) return;
-    const confirmed = window.confirm(`Reject knowledge candidate "${candidate.title}"?`);
+    const confirmed = window.confirm(t(
+      `确认拒绝候选知识「${candidate.title}」？`,
+      `Reject knowledge candidate "${candidate.title}"?`
+    ));
     if (!confirmed) return;
 
     setActionStatus({ type: 'loading', text: 'Rejecting knowledge candidate...' });
@@ -1767,7 +1684,10 @@ function AdminOperationsCenter() {
 
   const archiveSelectedDocumentCandidate = async (candidate) => {
     if (!candidate) return;
-    const confirmed = window.confirm(`Archive knowledge candidate "${candidate.title}"? It will be hidden from the active review queue.`);
+    const confirmed = window.confirm(t(
+      `确认归档候选知识「${candidate.title}」？归档后将从待处理队列中隐藏。`,
+      `Archive knowledge candidate "${candidate.title}"? It will be hidden from the active review queue.`
+    ));
     if (!confirmed) return;
 
     setActionStatus({ type: 'loading', text: 'Archiving knowledge candidate...' });
@@ -1783,7 +1703,10 @@ function AdminOperationsCenter() {
 
   const deleteSelectedDocumentCandidate = async (candidate) => {
     if (!candidate) return;
-    const confirmed = window.confirm(`Permanently delete rejected knowledge candidate "${candidate.title}"?`);
+    const confirmed = window.confirm(t(
+      `确认永久删除已拒绝的候选知识「${candidate.title}」？`,
+      `Permanently delete rejected knowledge candidate "${candidate.title}"?`
+    ));
     if (!confirmed) return;
 
     setActionStatus({ type: 'loading', text: 'Deleting rejected knowledge candidate...' });
@@ -1804,7 +1727,10 @@ function AdminOperationsCenter() {
 
   const deleteSelectedAiLog = async (log = selectedAiLog) => {
     if (!log) return;
-    const confirmed = window.confirm(`Delete AI log for "${log.question}"?`);
+    const confirmed = window.confirm(t(
+      `确认删除问题「${log.question}」对应的 AI 问答日志？`,
+      `Delete AI log for "${log.question}"?`
+    ));
     if (!confirmed) return;
 
     setActionStatus({ type: 'loading', text: 'Deleting AI question log...' });
@@ -1897,7 +1823,10 @@ Prevention controls:
 
   const deleteSelectedGap = async (gap = selectedGap) => {
     if (!gap) return;
-    const confirmed = window.confirm(`Delete knowledge gap "${gap.question}"?`);
+    const confirmed = window.confirm(t(
+      `确认删除知识盲区「${gap.question}」？`,
+      `Delete knowledge gap "${gap.question}"?`
+    ));
     if (!confirmed) return;
 
     setActionStatus({ type: 'loading', text: 'Deleting knowledge gap...' });
@@ -2114,7 +2043,10 @@ Prevention controls:
 
   const archiveSelectedArticle = async (article) => {
     if (!article) return;
-    const confirmed = window.confirm(`Archive article "${article.title}"? It will no longer be used as an AI answer source.`);
+    const confirmed = window.confirm(t(
+      `确认归档文章「${article.title}」？归档后将不再作为 AI 回答的检索来源。`,
+      `Archive article "${article.title}"? It will no longer be used as an AI answer source.`
+    ));
     if (!confirmed) return;
 
     setActionStatus({ type: 'loading', text: 'Archiving article...' });
@@ -2135,7 +2067,10 @@ Prevention controls:
 
   const archiveSelectedDocument = async (document) => {
     if (!document) return;
-    const confirmed = window.confirm(`Archive document "${document.originalFilename}"? Its chunks will no longer be used by AI retrieval.`);
+    const confirmed = window.confirm(t(
+      `确认归档源文档「${document.originalFilename}」？归档后其分块将不再参与 AI 检索。`,
+      `Archive document "${document.originalFilename}"? Its chunks will no longer be used by AI retrieval.`
+    ));
     if (!confirmed) return;
 
     setActionStatus({ type: 'loading', text: 'Archiving document...' });
@@ -2157,7 +2092,10 @@ Prevention controls:
 
   const archiveSelectedChunk = async () => {
     if (!selectedAdminChunk) return;
-    const confirmed = window.confirm(`Archive chunk ${selectedAdminChunk.chunkIndex} from "${selectedAdminChunk.originalFilename}"? It will no longer be used by AI retrieval.`);
+    const confirmed = window.confirm(t(
+      `确认归档来源文档「${selectedAdminChunk.originalFilename}」的第 ${selectedAdminChunk.chunkIndex} 号分块？归档后将不再参与 AI 检索。`,
+      `Archive chunk ${selectedAdminChunk.chunkIndex} from "${selectedAdminChunk.originalFilename}"? It will no longer be used by AI retrieval.`
+    ));
     if (!confirmed) return;
 
     setActionStatus({ type: 'loading', text: 'Archiving retrieval chunk...' });
@@ -2172,7 +2110,10 @@ Prevention controls:
   };
 
   const rebuildLibraryQuality = async () => {
-    const confirmed = window.confirm('Rebuild published Knowledge Packs and active retrieval chunks now? This will archive duplicate articles and replace active document chunks with freshly generated semantic chunks.');
+    const confirmed = window.confirm(t(
+      '确认立即重建已发布的知识包与语义检索分块？此操作将归档重复文章并用全新语义分块替换当前文档分块。',
+      'Rebuild published Knowledge Packs and active retrieval chunks now? This will archive duplicate articles and replace active document chunks with freshly generated semantic chunks.'
+    ));
     if (!confirmed) return;
 
     setActionStatus({ type: 'loading', text: 'Rebuilding Knowledge Packs and semantic chunks...' });
@@ -2222,7 +2163,7 @@ Prevention controls:
               {recentTickets.map((ticket) => (
                 <li key={ticket.ticketId}><button type="button" onClick={() => openTicketDetail(ticket)}>
                   <span className={`opsPriority ${String(ticket.priority || '').toLowerCase()}`}>{statusText(ticket.priority)}</span>
-                  <span><strong>{ticket.title}</strong><small>{ticket.owner || 'Unassigned'}{ticket.createdAgo && ` · ${ticket.createdAgo}`}</small></span>
+                  <span><strong data-no-i18n="true">{ticket.title}</strong><small>{`${ticket.owner || 'Unassigned'}${ticket.createdAgo ? ` · ${ticket.createdAgo}` : ''}`}</small></span>
                   <ArrowRight size={15} aria-hidden="true" />
                 </button></li>
               ))}
@@ -2293,9 +2234,9 @@ Prevention controls:
     const listPath = '/admin/knowledge';
     return (
       <section className="adminPageSurface detailPageSurface">
-        <div className="detailBreadcrumb"><button type="button" onClick={() => navigateAdmin(listPath)}>Knowledge Library</button><span>/</span><button type="button" onClick={() => navigateAdmin(`/admin/knowledge/packs/${detailArticle.id}`)}>Knowledge Packs</button><span>/</span><strong>{detailArticle.title}</strong></div>
+        <div className="detailBreadcrumb"><button type="button" onClick={() => navigateAdmin(listPath)}>Knowledge Library</button><span>/</span><button type="button" onClick={() => navigateAdmin(`/admin/knowledge/packs/${detailArticle.id}`)}>Knowledge Packs</button><span>/</span><strong data-no-i18n="true">{detailArticle.title}</strong></div>
         <div className="detailPageHeader">
-          <div><span>{isPack ? 'KNOWLEDGE PACK' : 'ARTICLE'}</span><h2>{detailArticle.title}</h2><p>{detailArticle.category || 'Uncategorized'} · {statusText(detailArticle.status)} · Updated {formatDateTime(detailArticle.updatedTime || detailArticle.createdTime)}</p></div>
+          <div><span>{isPack ? 'KNOWLEDGE PACK' : 'ARTICLE'}</span><h2 data-no-i18n="true">{detailArticle.title}</h2><p>{`${detailArticle.category || 'Uncategorized'} · ${statusText(detailArticle.status)} · Updated ${formatDateTime(detailArticle.updatedTime || detailArticle.createdTime)}`}</p></div>
           <div className="detailPageActions"><button type="button" onClick={() => navigateAdmin(listPath)}>Back to Knowledge</button><button type="button" onClick={() => navigateAdmin(isPack ? `/admin/knowledge/packs/${detailArticle.id}/edit` : `/admin/knowledge/articles/${detailArticle.id}/edit`)}>Edit</button><button type="button" onClick={() => copyToClipboard(detailArticle.content, 'Article content copied.')}>Copy</button><button className="danger" type="button" onClick={() => archiveSelectedArticle(detailArticle)}>Archive</button></div>
         </div>
         <div className="detailMetaGrid"><div><span>Category</span><strong>{detailArticle.category || 'Uncategorized'}</strong></div><div><span>Status</span><strong>{statusText(detailArticle.status)}</strong></div><div><span>Last updated</span><strong>{formatDateTime(detailArticle.updatedTime || detailArticle.createdTime)}</strong></div><div><span>Retrieval</span><strong>{detailArticle.status === 'PUBLISHED' ? 'Available to AI' : 'Not active'}</strong></div></div>
@@ -2309,8 +2250,8 @@ Prevention controls:
     const tab = adminRoute.tab || 'overview';
     return (
       <section className="adminPageSurface detailPageSurface">
-        <div className="detailBreadcrumb"><button type="button" onClick={() => navigateAdmin('/admin/sources')}>Source Library</button><span>/</span><button type="button" onClick={() => navigateAdmin('/admin/sources')}>Documents</button><span>/</span><strong>{detailDocument.originalFilename}</strong></div>
-        <div className="detailPageHeader"><div><span>SOURCE DOCUMENT</span><h2>{detailDocument.originalFilename}</h2><p>{String(detailDocument.contentType || 'Document').split('/').pop().toUpperCase()} · {statusText(detailDocument.status)} · Uploaded {formatDateTime(detailDocument.createdTime)}</p></div><div className="detailPageActions"><button type="button" onClick={() => navigateAdmin('/admin/sources')}>Back to Sources</button><button className="danger" type="button" onClick={() => archiveSelectedDocument(detailDocument)}>Archive</button></div></div>
+        <div className="detailBreadcrumb"><button type="button" onClick={() => navigateAdmin('/admin/sources')}>Source Library</button><span>/</span><button type="button" onClick={() => navigateAdmin('/admin/sources')}>Documents</button><span>/</span><strong data-no-i18n="true">{detailDocument.originalFilename}</strong></div>
+        <div className="detailPageHeader"><div><span>SOURCE DOCUMENT</span><h2 data-no-i18n="true">{detailDocument.originalFilename}</h2><p>{`${String(detailDocument.contentType || 'Document').split('/').pop().toUpperCase()} · ${statusText(detailDocument.status)} · Uploaded ${formatDateTime(detailDocument.createdTime)}`}</p></div><div className="detailPageActions"><button type="button" onClick={() => navigateAdmin('/admin/sources')}>Back to Sources</button><button className="danger" type="button" onClick={() => archiveSelectedDocument(detailDocument)}>Archive</button></div></div>
         <div className="detailMetaGrid"><div><span>File type</span><strong>{detailDocument.contentType || '—'}</strong></div><div><span>Size</span><strong>{formatFileSize(detailDocument.fileSize)}</strong></div><div><span>Category</span><strong>{detailDocument.category || 'Uncategorized'}</strong></div><div><span>Chunks</span><strong>{detailChunks.length}</strong></div><div><span>Uploaded by</span><strong>{detailDocument.uploadedBy ?? '—'}</strong></div><div><span>Updated</span><strong>{formatDateTime(detailDocument.updatedTime || detailDocument.createdTime)}</strong></div></div>
         <div className="detailTabs" role="tablist"><button className={tab === 'overview' ? 'active' : ''} type="button" onClick={() => navigateAdmin(`/admin/sources/documents/${detailDocument.id}`)}>Overview</button><button className={tab === 'chunks' ? 'active' : ''} type="button" onClick={() => navigateAdmin(`/admin/sources/documents/${detailDocument.id}/chunks`)}>Chunks</button><button className="disabledTab" type="button" disabled>Metadata</button><button className="disabledTab" type="button" disabled>Retrieval</button></div>
         {tab === 'chunks' ? <KnowledgeReader chunks={detailChunks} actions={<button type="button" onClick={() => copyToClipboard(detailChunks.map((chunk) => chunk.content).join('\n\n'), 'Document chunks copied.')}>Copy Chunks</button>} /> : <div className="detailContentGrid"><article className="detailContentPanel"><div className="detailPanelHeader"><span>Preview</span><small>Extracted content is available through the document chunks.</small></div>{detailChunks.length ? <KnowledgeContentBlock content={detailChunks.slice(0, 3).map((chunk) => chunk.content).join('\n\n')} /> : <EmptyState text="No searchable chunks are available for this document." />}</article><aside className="detailSidePanel"><div className="detailPanelHeader"><span>Index Status</span><small>Current document processing state.</small></div><dl><div><dt>Document status</dt><dd>{statusText(detailDocument.status)}</dd></div><div><dt>Searchable chunks</dt><dd>{detailChunks.length}</dd></div><div><dt>Embedding status</dt><dd>{detailChunks.length ? 'Recorded' : 'Not available'}</dd></div></dl><div className="detailSideActions"><button type="button" onClick={() => navigateAdmin(`/admin/sources/documents/${detailDocument.id}/chunks`)}>View all chunks</button></div></aside></div>}
@@ -2337,7 +2278,7 @@ Prevention controls:
           {actionStatus.text && activePage === 'knowledge' && <div className={`adminActionStatus ${actionStatus.type}`}>{actionStatus.text}</div>}
           {pagedArticles.length ? pagedArticles.map((article) => (
             <button className="knowledgePackRow" type="button" key={article.id} onClick={() => navigateAdmin(`/admin/knowledge/packs/${article.id}`)}>
-              <span className="packIcon"><BookOpen size={17} /></span><span className="packSummary"><strong>{article.title}</strong><small>{(article.content || '').split(/\r?\n/).find(Boolean)?.slice(0, 120) || 'Reviewed knowledge pack'}</small><em>{article.category || 'Uncategorized'} · Article · Updated {formatDateTime(article.updatedTime || article.createdTime)}</em></span><b>{statusText(article.status)}</b><span className="rowAction">View</span><span className="rowAction moreAction">•••</span>
+              <span className="packIcon"><BookOpen size={17} /></span><span className="packSummary"><strong data-no-i18n="true">{article.title}</strong><small data-no-i18n="true">{(article.content || '').split(/\r?\n/).find(Boolean)?.slice(0, 120) || 'Reviewed knowledge pack'}</small><em>{`${article.category || 'Uncategorized'} · Article · Updated ${formatDateTime(article.updatedTime || article.createdTime)}`}</em></span><b>{statusText(article.status)}</b><span className="rowAction">View</span><span className="rowAction moreAction">•••</span>
             </button>
           )) : <EmptyState text="No knowledge articles uploaded yet." />}
           <LibraryPager page={articlePageInfo.page} pageCount={articlePageInfo.pageCount} total={articlePageInfo.total} onPageChange={loadArticles} />
@@ -2381,39 +2322,155 @@ Prevention controls:
       <section className="adminPageSurface reviewAdminPage">
         <div className="adminPageHeader">
           <div>
-            <span>Knowledge Review</span>
-            <h2>Review knowledge before publishing</h2>
-            <p>Review AI-curated proposals and file-derived knowledge before publishing it to the Knowledge Library.</p>
+            <span>{t('自主知识整理 Agent', 'Autonomous Knowledge Agent')}</span>
+            <h2>{t('高可信 AI 回答自动归纳与治理', 'Autonomous High-Trust Knowledge Curation')}</h2>
+            <p>{t('Agent 自动对大模型回答记录执行领域分类、内部检索、外部权威核验、冲突去重与自检反思；高可信内容免人工审核直接归纳进知识库，低可信或冲突内容自动安全隔离并支持随时回滚。', 'The Agent automatically classifies, cross-verifies, checks conflicts, and self-inspects AI answers. High-trust knowledge is auto-published without manual review; low-trust or conflicting items are quarantined and reversible anytime.')}</p>
           </div>
         </div>
         <div className="reviewQueueTabs" role="tablist" aria-label="Knowledge review queues">
-          <button type="button" role="tab" aria-selected={reviewQueueTab === 'steward'} className={reviewQueueTab === 'steward' ? 'active' : ''} onClick={() => setReviewQueueTab('steward')}>AI Steward <span>{stewardPageInfo.total}</span></button>
-          <button type="button" role="tab" aria-selected={reviewQueueTab === 'files'} className={reviewQueueTab === 'files' ? 'active' : ''} onClick={() => setReviewQueueTab('files')}>File Knowledge <span>{candidatePageInfo.total}</span></button>
+          <button type="button" role="tab" aria-selected={reviewQueueTab === 'steward'} className={reviewQueueTab === 'steward' ? 'active' : ''} onClick={() => setReviewQueueTab('steward')}>{t('知识整理 Agent', 'Knowledge Agent')} <span>{stewardSummary?.totalTasks ?? stewardPageInfo.total}</span></button>
+          <button type="button" role="tab" aria-selected={reviewQueueTab === 'files'} className={reviewQueueTab === 'files' ? 'active' : ''} onClick={() => setReviewQueueTab('files')}>{t('文件提取候选', 'File Knowledge')} <span>{candidatePageInfo.total}</span></button>
         </div>
         {reviewQueueTab === 'steward' ? (
-        <section className="stewardWorkspace" role="tabpanel" aria-label="AI Steward review queue">
+        <section className="stewardWorkspace" role="tabpanel" aria-label="Autonomous Knowledge Curation Agent">
           <div className="stewardWorkspaceHeader">
-            <div><span>AI KNOWLEDGE STEWARD</span><h3>Curate evidence into review-ready knowledge</h3><p>Evaluates pending web evidence, uploaded-file insights, and eligible AI answers. It never publishes without administrator approval.</p></div>
+            <div>
+              <span>AUTONOMOUS KNOWLEDGE CURATION AGENT</span>
+              <h3>{t('免人工审核 · 多重核验高可信自动归档', 'Zero Manual Review · Multi-Tool Verified Auto-Publishing')}</h3>
+              <p>
+                {t('当前门禁策略：', 'Trust gate: ')}
+                {stewardSummary?.autoPublishEnabled === false
+                  ? t('手动复核模式', 'Manual review mode')
+                  : t(`自动归档已开启（可信度阈值 ≥ ${stewardSummary?.autoPublishThreshold ?? '0.75'}）`, `Auto-publish active (threshold >= ${stewardSummary?.autoPublishThreshold ?? '0.75'})`)}
+                {' · '}{t('外部交叉核验：', 'External verify: ')}{stewardSummary?.externalVerificationEnabled === false ? t('关闭', 'Off') : t('已开启', 'On')}
+                {' · '}{t('定时后台巡检：', 'Scheduled sweep: ')}{stewardSummary?.scheduledEnabled ? t('已开启', 'On') : t('按需/事件触发', 'Event / On-demand')}
+              </p>
+            </div>
             <div className="stewardRunControl">
-              <div className="stewardRunButtons"><button type="button" aria-label="Refresh AI Steward queue" onClick={() => loadStewardTasks(1)}><RefreshCw size={14} /></button><button type="button" className="primaryAction" disabled={stewardRunning} onClick={runKnowledgeCuration}>{stewardRunning ? 'Curating...' : 'Run Knowledge Curation'}</button></div>
-              {stewardRunning && <span role="status">Evaluating eligible evidence. The request is still running; duplicate runs are disabled.</span>}
+              <div className="stewardRunButtons">
+                <button type="button" aria-label={t('刷新 Agent 任务列表', 'Refresh Agent tasks')} onClick={() => loadStewardTasks(1)}><RefreshCw size={14} /></button>
+                <button type="button" className="primaryAction" disabled={stewardRunning} onClick={runKnowledgeCuration}>{stewardRunning ? t('Agent 整理中...', 'Curating...') : t('立即执行 Agent 整理', 'Run Agent Curation')}</button>
+              </div>
+              {stewardRunning && <span role="status">{t('Agent 正在执行工具检索、可信度门禁与语义重构，请稍候...', 'Agent is running tool lookups, trust gating, and semantic refactoring...')}</span>}
             </div>
           </div>
+          {actionStatus.text && activePage === 'documentLearning' && <div className={`adminActionStatus ${actionStatus.type}`}>{actionStatus.text}</div>}
+          {stewardSummary && (
+            <div className="stewardSummaryGrid">
+              <div className="stewardStatCard positive"><span>{t('已自动入库', 'Auto Published')}</span><strong>{stewardSummary.autoPublishedCount ?? 0}</strong></div>
+              <div className="stewardStatCard warning"><span>{t('安全隔离', 'Quarantined')}</span><strong>{stewardSummary.quarantinedCount ?? 0}</strong></div>
+              <div className="stewardStatCard"><span>{t('平均可信度', 'Avg Trust Score')}</span><strong>{stewardSummary.avgTrustScore ?? '0.00'}</strong></div>
+              <div className="stewardStatCard"><span>{t('重复跳过', 'Duplicate Skipped')}</span><strong>{stewardSummary.skippedDuplicateCount ?? 0}</strong></div>
+              <div className="stewardStatCard"><span>{t('已回滚', 'Rolled Back')}</span><strong>{stewardSummary.rolledBackCount ?? 0}</strong></div>
+            </div>
+          )}
           <div className="stewardWorkspaceGrid">
             <div className="stewardTaskList">
-              <strong>{stewardPageInfo.total} Pending Steward Tasks</strong>
-              <select aria-label="Filter steward tasks by category" value={stewardCategory} onChange={(event) => { const category = event.target.value; setStewardCategory(category); loadStewardTasks(1, { category }); }}><option value="">All categories</option>{['Auth / JWT', 'Redis Cache', 'PostgreSQL', 'Docker', 'Kubernetes', 'Incident SOP', 'Ticket Rules', 'Customer Templates', 'General'].map((category) => <option key={category}>{category}</option>)}</select>
-              {stewardTasks.length ? stewardTasks.map((task) => <button className={selectedStewardTask?.id === task.id ? 'active' : ''} type="button" key={task.id} onClick={() => setSelectedStewardTask(task)}><b>{task.proposalTitle}</b><span>{task.sourceType} · {task.targetDomain} · {statusText(task.recommendedAction)}</span></button>) : <EmptyState text="No AI-curated tasks are waiting. Run curation after new evidence or answers have been recorded." />}
+              <strong>{t(`${stewardPageInfo.total} 条 Agent 整理记录`, `${stewardPageInfo.total} Agent Curation Records`)}</strong>
+              <select aria-label={t('按状态筛选 Agent 任务', 'Filter Agent tasks by status')} value={stewardStatus} onChange={(event) => { const status = event.target.value; setStewardStatus(status); loadStewardTasks(1, { status }); }}>
+                <option value="">{t('全部状态', 'All statuses')}</option>
+                <option value="AUTO_PUBLISHED">{t('已自动入库', 'Auto Published')}</option>
+                <option value="QUARANTINED">{t('安全隔离', 'Quarantined')}</option>
+                <option value="SKIPPED_DUPLICATE">{t('重复跳过', 'Duplicate Skipped')}</option>
+                <option value="APPROVED">{t('人工采纳', 'Approved')}</option>
+                <option value="ROLLED_BACK">{t('已回滚', 'Rolled Back')}</option>
+                <option value="NEEDS_ADMIN_REVIEW">{t('待复核', 'Needs Review')}</option>
+                <option value="REJECTED">{t('已拒绝', 'Rejected')}</option>
+              </select>
+              <select aria-label={t('按技术领域筛选 Agent 任务', 'Filter Agent tasks by domain')} value={stewardCategory} onChange={(event) => { const category = event.target.value; setStewardCategory(category); loadStewardTasks(1, { category }); }}>
+                <option value="">{t('全部技术领域', 'All domains')}</option>
+                {['Auth / JWT', 'Redis Cache', 'PostgreSQL', 'Docker', 'Kubernetes', 'Incident SOP', 'Ticket Rules', 'Customer Templates', 'General'].map((category) => <option key={category}>{category}</option>)}
+              </select>
+              {stewardTasks.length ? stewardTasks.map((task) => (
+                <button className={selectedStewardTask?.id === task.id ? 'active' : ''} type="button" key={task.id} onClick={() => setSelectedStewardTask(task)}>
+                  <div className="stewardTaskRowTop">
+                    <b>{task.proposalTitle}</b>
+                    {task.trustScore != null && (
+                      <em className={`trustBadge ${String(task.trustGrade || 'MEDIUM').toLowerCase()}`}>
+                        {task.trustScore}
+                      </em>
+                    )}
+                  </div>
+                  <span>{statusText(task.status)} · {task.targetDomain} · {statusText(task.verificationStatus || task.recommendedAction)}</span>
+                </button>
+              )) : <EmptyState text={t('暂无匹配的知识整理记录。新产生的 AI 回答将自动触发 Agent 核验并入库，您也可点击右上角手动巡检。', 'No matching curation records. New AI answers trigger the Agent automatically, or click Run Agent Curation above.')} />}
               <ReviewPager page={stewardPageInfo.page} pageCount={stewardPageInfo.pageCount} total={stewardPageInfo.total} onPageChange={loadStewardTasks} showSinglePage />
             </div>
             <div className="stewardProposal">
               {selectedStewardTask ? <>
-                <div className="stewardProposalHeader"><div><span>{selectedStewardTask.targetDomain} · {statusText(selectedStewardTask.recommendedAction)}</span><h4>{selectedStewardTask.proposalTitle}</h4></div><div><button type="button" onClick={() => reviewStewardTask('approve')}>Approve & Reorganize</button><button className="danger" type="button" onClick={() => reviewStewardTask('reject')}>Reject</button></div></div>
-                <p><b>Target:</b> {selectedStewardTask.targetArticleTitle || 'Create a new Knowledge Pack'}{selectedStewardTask.targetSection ? ` · ${selectedStewardTask.targetSection}` : ''}</p>
+                <div className="stewardProposalHeader">
+                  <div>
+                    <span>{`${selectedStewardTask.targetDomain} · ${statusText(selectedStewardTask.status)}${selectedStewardTask.verificationStatus ? ` · ${statusText(selectedStewardTask.verificationStatus)}` : ''}`}</span>
+                    <h4 data-no-i18n="true">{selectedStewardTask.proposalTitle}</h4>
+                  </div>
+                  <div>
+                    {['AUTO_PUBLISHED', 'APPROVED'].includes(selectedStewardTask.status) && (
+                      <button className="danger" type="button" disabled={stewardRunning} onClick={() => rollbackStewardTask(selectedStewardTask)}>{t('一键回滚', 'Rollback')}</button>
+                    )}
+                    {['QUARANTINED', 'NEEDS_ADMIN_REVIEW'].includes(selectedStewardTask.status) && (
+                      <>
+                        <button type="button" disabled={stewardRunning} onClick={() => reverifyStewardTask(selectedStewardTask)}>{t('Agent 重新核验', 'Re-verify with Agent')}</button>
+                        <button type="button" disabled={stewardRunning} onClick={() => reviewStewardTask('approve')}>{t('人工兜底采纳', 'Approve & Publish')}</button>
+                        <button className="danger" type="button" disabled={stewardRunning} onClick={() => reviewStewardTask('reject')}>{t('拒绝', 'Reject')}</button>
+                      </>
+                    )}
+                    {['ROLLED_BACK', 'SKIPPED_DUPLICATE', 'REJECTED'].includes(selectedStewardTask.status) && (
+                      <button className="danger" type="button" disabled={stewardRunning} onClick={() => reviewStewardTask('archive')}>{t('归档', 'Archive')}</button>
+                    )}
+                  </div>
+                </div>
+                <div className="stewardTrustMeta">
+                  <span><b>{t('综合可信度：', 'Trust Score: ')}</b>{selectedStewardTask.trustScore ?? '-'} {selectedStewardTask.trustGrade ? `(${selectedStewardTask.trustGrade})` : ''}</span>
+                  <span><b>{t('目标知识包：', 'Target Pack: ')}</b>{selectedStewardTask.targetArticleTitle || t('自动创建新 Knowledge Pack', 'Create new Knowledge Pack')}{selectedStewardTask.targetSection ? ` · ${selectedStewardTask.targetSection}` : ''}</span>
+                  <span><b>{t('重复风险：', 'Duplicate Risk: ')}</b>{selectedStewardTask.duplicateRisk ?? '-'}</span>
+                  <span><b>{t('来源类型：', 'Source: ')}</b>{selectedStewardTask.sourceType}{selectedStewardTask.sourceOrigin ? ` (${selectedStewardTask.sourceOrigin})` : ''}</span>
+                </div>
+                {selectedStewardTask.reasoning && <p className="stewardReasoning"><b>{t('Agent 推理与可信度依据：', 'Agent Reasoning & Trust Breakdown: ')}</b>{selectedStewardTask.reasoning}</p>}
+                {selectedStewardTask.conflictSummary && <div className="adminActionStatus error"><b>{t('检测到知识冲突：', 'Conflict Detected: ')}</b>{selectedStewardTask.conflictSummary}</div>}
                 {selectedStewardTask.warnings && <div className="adminActionStatus error">{selectedStewardTask.warnings}</div>}
+                {Array.isArray(selectedStewardTask.evidenceUrls) && selectedStewardTask.evidenceUrls.length > 0 && (
+                  <div className="stewardEvidenceUrls">
+                    <strong>{t(`交叉核验权威来源（${selectedStewardTask.evidenceUrls.length}）`, `Verified Evidence Sources (${selectedStewardTask.evidenceUrls.length})`)}</strong>
+                    <ul>
+                      {selectedStewardTask.evidenceUrls.map((url) => (
+                        <li key={url}><a href={url} target="_blank" rel="noopener noreferrer">{url}</a></li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 <KnowledgeContentBlock content={selectedStewardTask.proposalContent} />
-                {selectedStewardTask.sourceExcerpt && <details><summary>Source evidence</summary><KnowledgeContentBlock content={selectedStewardTask.sourceExcerpt} /></details>}
-              </> : <EmptyState text="Select a task to inspect the proposal and its source evidence." />}
+                {Array.isArray(selectedStewardTask.agentTrace) && selectedStewardTask.agentTrace.length > 0 && (
+                  <details open>
+                    <summary>{t(`Agent 工具调用与质检轨迹（${selectedStewardTask.agentTrace.length} 步）`, `Agent Tool & Critic Trace (${selectedStewardTask.agentTrace.length} steps)`)}</summary>
+                    <div className="stewardTraceList">
+                      {selectedStewardTask.agentTrace.map((step, idx) => (
+                        <div className="stewardTraceRow" key={`${step.step}-${idx}`}>
+                          <strong>{step.step}</strong>
+                          <span className={`statusPill ${String(step.status || '').toLowerCase()}`}>{step.status}</span>
+                          <small>{step.toolName}{step.durationMs != null ? ` · ${step.durationMs} ms` : ''}</small>
+                          <p>{step.summary}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
+                {(selectedStewardTask.beforeContent || selectedStewardTask.afterContent) && (
+                  <details>
+                    <summary>{t('入库前后快照对比（支持一键回滚）', 'Before / After Snapshot Diff (Rollback Ready)')}</summary>
+                    <div className="stewardSnapshotGrid">
+                      <div>
+                        <strong>{t('写入前原文快照', 'Before Snapshot')}</strong>
+                        <KnowledgeContentBlock content={selectedStewardTask.beforeContent || t('（本次为自动新建的 Knowledge Pack，无旧版本内容）', '(Newly created Knowledge Pack — no previous content)')} />
+                      </div>
+                      <div>
+                        <strong>{t('自动重构入库内容', 'Auto-Published Content')}</strong>
+                        <KnowledgeContentBlock content={selectedStewardTask.afterContent || selectedStewardTask.proposalContent} />
+                      </div>
+                    </div>
+                  </details>
+                )}
+                {selectedStewardTask.sourceExcerpt && <details><summary>{t('原始回答 / 证据摘录', 'Source Answer / Evidence Excerpt')}</summary><KnowledgeContentBlock content={selectedStewardTask.sourceExcerpt} /></details>}
+              </> : <EmptyState text={t('选择左侧记录查看 Agent 可信度拆解、工具核验轨迹与入库快照。', 'Select a record to inspect Agent trust breakdown, tool trace, and publish snapshots.')} />}
             </div>
           </div>
         </section>
@@ -2421,7 +2478,7 @@ Prevention controls:
         <div className="knowledgeLibrary embedded reviewCandidatesWorkspace" role="tabpanel" aria-label="File knowledge review queue">
           <div className="libraryList">
             <div className="libraryToolbar">
-              <strong>{candidatePageInfo.total} Review Candidates</strong>
+              <strong>{`${candidatePageInfo.total} Review Candidates`}</strong>
               <div className="reviewQueueActions"><button type="button" onClick={() => loadDocumentCandidates(1)}><RefreshCw size={14} />Refresh</button><button className="primaryAction" type="button" onClick={() => openModal('ask')}>Ask With File</button></div>
             </div>
             <div className="libraryFilterBar"><input className="librarySearch" value={candidateSearch} placeholder="Search review candidates..." onChange={(event) => setCandidateSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') loadDocumentCandidates(1); }} /><select aria-label="Review status" value={candidateStatus} onChange={(event) => { const status = event.target.value; setCandidateStatus(status); loadDocumentCandidates(1, { status }); }}><option value="">All statuses</option><option value="NEEDS_REVIEW">Needs review</option><option value="CONVERTED">Approved</option><option value="REJECTED">Rejected</option><option value="ARCHIVED">Archived</option></select><select aria-label="Review category" value={candidateCategory} onChange={(event) => { const category = event.target.value; setCandidateCategory(category); loadDocumentCandidates(1, { category }); }}><option value="">All categories</option>{['Auth / JWT', 'Redis Cache', 'PostgreSQL', 'Docker', 'Kubernetes', 'Incident SOP', 'Ticket Rules', 'Customer Templates', 'General'].map((category) => <option key={category}>{category}</option>)}</select></div>
@@ -2433,8 +2490,8 @@ Prevention controls:
                 key={candidate.id}
                 onClick={() => setSelectedDocumentCandidate(candidate)}
               >
-                <strong>{candidate.title}</strong>
-                <span>{candidate.category || 'General'} / {statusText(candidate.status)} / {isReorganizeCandidate(candidate) ? `Reorganize ${candidate.suggestedArticleTitle || 'Knowledge Pack'}` : 'New Knowledge Pack'} / {candidate.originalFilename}</span>
+                <strong data-no-i18n="true">{candidate.title}</strong>
+                <span>{`${candidate.category || 'General'} / ${statusText(candidate.status)} / ${isReorganizeCandidate(candidate) ? `Reorganize ${candidate.suggestedArticleTitle || 'Knowledge Pack'}` : 'New Knowledge Pack'} / ${candidate.originalFilename}`}</span>
               </button>
             )) : <EmptyState text="No knowledge review candidates yet. Ask AI with a CloudOps file to create reviewable insights." />}
             <ReviewPager page={candidatePageInfo.page} pageCount={candidatePageInfo.pageCount} total={candidatePageInfo.total} onPageChange={loadDocumentCandidates} showSinglePage />
@@ -2445,8 +2502,11 @@ Prevention controls:
               category: selectedDocumentCandidate.category,
               status: selectedDocumentCandidate.status,
               content: `${isReorganizeCandidate(selectedDocumentCandidate)
-                ? `Suggested action: Reorganize "${selectedDocumentCandidate.suggestedArticleTitle || `Knowledge Pack #${selectedDocumentCandidate.suggestedArticleId}`}".`
-                : 'Suggested action: Create a new Knowledge Pack.'}\n\n${selectedDocumentCandidate.content}`,
+                ? t(
+                  `建议动作：融合重构至「${selectedDocumentCandidate.suggestedArticleTitle || `知识包 #${selectedDocumentCandidate.suggestedArticleId}`}」。`,
+                  `Suggested action: Reorganize "${selectedDocumentCandidate.suggestedArticleTitle || `Knowledge Pack #${selectedDocumentCandidate.suggestedArticleId}`}".`
+                )
+                : t('建议动作：创建新的 Knowledge Pack。', 'Suggested action: Create a new Knowledge Pack.')}\n\n${selectedDocumentCandidate.content}`,
             }}
             actions={selectedDocumentCandidate && (
               <>
@@ -2815,7 +2875,7 @@ Prevention controls:
         <AdminModal title="AI Answer Detail" onClose={closeModal}>
           <div className="detailWorkspace">
             <div className="detailHero">
-              <span>{statusText(selectedAiLog.sourceType)} Source</span>
+              <span>{`${statusText(selectedAiLog.sourceType)} Source`}</span>
               <h3>{selectedAiLog.question}</h3>
               <p>{formatDateTime(selectedAiLog.createdTime)}</p>
             </div>
@@ -2853,7 +2913,7 @@ Prevention controls:
               ) : (
                 <p>No structured trace was recorded for this historical question.</p>
               )}
-              {selectedAiLog.retrievalTrace?.failureReason && <p className="traceFailure">Failure reason: {selectedAiLog.retrievalTrace.failureReason}</p>}
+              {selectedAiLog.retrievalTrace?.failureReason && <p className="traceFailure">{`Failure reason: ${selectedAiLog.retrievalTrace.failureReason}`}</p>}
             </div>
             <div className="detailReadableBlock">
               <h3>Answer</h3>
@@ -2861,6 +2921,11 @@ Prevention controls:
             </div>
             <div className="formButtonRow">
               <button className="adminSubmitButton" type="button" onClick={() => copyToClipboard(selectedAiLog.answer, 'AI answer copied.')}>Copy Answer</button>
+              {selectedAiLog.sourceType !== 'NONE' && (
+                <button className="secondaryAdminButton" type="button" disabled={stewardRunning} onClick={() => curateSelectedAiLog(selectedAiLog)}>
+                  {stewardRunning ? t('Agent 整理中...', 'Curating...') : t('由 Agent 整理入库', 'Curate with Agent')}
+                </button>
+              )}
               {selectedAiLog.sourceType === 'NONE' && <button className="secondaryAdminButton" type="button" onClick={async () => { handleNavAction('gaps'); }}>Open Knowledge Gaps</button>}
               {selectedAiLog.sourceType === 'WEB' && <button className="secondaryAdminButton" type="button" onClick={openWebEvidencePage}>Open Web Evidence</button>}
               <button className="danger" type="button" onClick={() => deleteSelectedAiLog(selectedAiLog)}>Delete Log</button>
@@ -2876,9 +2941,9 @@ Prevention controls:
         <AdminModal title="Review Knowledge Gap" onClose={closeModal}>
           <form className="adminActionForm wide" onSubmit={submitGapArticle}>
             <div className="detailHero">
-              <span>{selectedGap.priority || 'Review'} Priority</span>
-              <h3>{selectedGap.question}</h3>
-              <p>{selectedGap.category || 'General'} · Frequency {selectedGap.frequency ?? 1}</p>
+              <span>{`${selectedGap.priority || 'Review'} Priority`}</span>
+              <h3 data-no-i18n="true">{selectedGap.question}</h3>
+              <p>{`${selectedGap.category || 'General'} · Frequency ${selectedGap.frequency ?? 1}`}</p>
             </div>
             <Field label="Article title">
               <input value={gapArticleDraft.title} onChange={(event) => setGapArticleDraft((current) => ({ ...current, title: event.target.value }))} />
@@ -2905,7 +2970,7 @@ Prevention controls:
         <AdminModal title="Ticket Detail" onClose={closeModal}>
           <div className="detailWorkspace">
             <div className="detailHero">
-              <span>{selectedTicket.priority || 'MEDIUM'} Priority</span>
+              <span>{`${selectedTicket.priority || 'MEDIUM'} Priority`}</span>
               <h3>{selectedTicket.title}</h3>
               <p>{statusText(selectedTicket.status)} · Created {formatDateTime(selectedTicket.createdTime)}</p>
             </div>
@@ -2951,15 +3016,15 @@ Prevention controls:
               <button type="submit">Search</button>
             </form>
             {actionStatus.text && <div className={`adminActionStatus ${actionStatus.type}`}>{actionStatus.text}</div>}
-            <div className="globalSearchSummary">{totalResults} results from stored internal knowledge</div>
+            <div className="globalSearchSummary">{`${totalResults} results from stored internal knowledge`}</div>
             <div className="globalSearchResults">
               <section>
                 <h3>Articles</h3>
                 {globalSearchResults.articles?.length ? globalSearchResults.articles.map((article) => (
                   <button type="button" key={article.id} onClick={() => openSearchArticle(article)}>
-                    <strong>{article.title}</strong>
+                    <strong data-no-i18n="true">{article.title}</strong>
                     <span>{article.category || 'Uncategorized'}</span>
-                    <p>{article.content}</p>
+                    <p data-no-i18n="true">{article.content}</p>
                   </button>
                 )) : <EmptyState text="No matching articles." />}
               </section>
@@ -3049,7 +3114,7 @@ Prevention controls:
             <div className="libraryList">
               <div className="libraryToolbar">
                 <div>
-                  <strong>{chunkPageInfo.total} Active Retrieval Units</strong>
+                  <strong>{`${chunkPageInfo.total} Active Retrieval Units`}</strong>
                   <span>Semantic passages used for search; these are not separate knowledge articles.</span>
                 </div>
                 <div className="formButtonRow">
@@ -3105,7 +3170,7 @@ Prevention controls:
               {categories.map((category) => (
                 <article key={category.category}>
                   <strong>{category.category}</strong>
-                  <span>{category.articleCount ?? 0} articles · {category.documentCount ?? 0} documents</span>
+                  <span>{`${category.articleCount ?? 0} articles · ${category.documentCount ?? 0} documents`}</span>
                   <div><i style={{ width: `${category.coveragePercent ?? 0}%` }} /></div>
                   <b>{category.coveragePercent ?? 0}%</b>
                 </article>
@@ -3375,6 +3440,7 @@ Prevention controls:
                 <button type="submit" aria-label="Search stored knowledge"><Search size={18} /></button>
                 <kbd>Ctrl K</kbd>
               </form>
+              <LanguageSwitch />
               <button className={`notificationButton ${unreadNotificationCount > 0 ? 'hasUnread' : ''}`} type="button" aria-label="Notifications" onClick={openNotifications}>
                 <Bell size={19} />
                 {unreadNotificationCount > 0 && <i>{unreadNotificationCount}</i>}

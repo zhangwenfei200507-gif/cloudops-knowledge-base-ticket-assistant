@@ -5,17 +5,18 @@ import com.zwf.aisupport.dto.AiAskDTO;
 import com.zwf.aisupport.dto.AiQuestionLogFeedbackDTO;
 import com.zwf.aisupport.dto.KnowledgeArticleCreateDTO;
 import com.zwf.aisupport.service.AiAssistantService;
-import com.zwf.aisupport.vo.*;
+import com.zwf.aisupport.vo.AiAnswerVO;
+import com.zwf.aisupport.vo.AiQuestionLogVO;
+import com.zwf.aisupport.vo.KnowledgeArticleVO;
+import com.zwf.aisupport.vo.KnowledgeGapVO;
+import com.zwf.aisupport.vo.PageVO;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.List;
-
 @RestController
 @RequestMapping("/api/ai")
 public class AiAssistantController {
-
     private final AiAssistantService aiAssistantService;
 
     public AiAssistantController(AiAssistantService aiAssistantService) {
@@ -24,26 +25,13 @@ public class AiAssistantController {
 
     @PostMapping("/ask")
     public Result<AiAnswerVO> ask(@Valid @RequestBody AiAskDTO aiAskDTO) {
-        AiAnswerVO answer = aiAssistantService.ask(aiAskDTO);
-        return Result.success(answer);
+        return Result.success(aiAssistantService.ask(aiAskDTO));
     }
 
     @PostMapping("/ask-with-file")
     public Result<AiAnswerVO> askWithFile(@RequestParam("question") String question,
                                           @RequestParam(value = "file", required = false) MultipartFile file) {
-        AiAnswerVO answer = aiAssistantService.askWithFile(question, file);
-        return Result.success(answer);
-    }
-
-    @PostMapping("/ask-and-create-ticket")
-    public Result<AiAnswerVO> askAndCreateTicket(@Valid @RequestBody AiAskDTO aiAskDTO) {
-        AiAnswerVO answer = aiAssistantService.askAndCreateTicket(aiAskDTO);
-        return Result.success(answer);
-    }
-    @GetMapping("/logs/my")
-    public Result<List<AiQuestionLogVO>> listMyQuestionLogs() {
-        List<AiQuestionLogVO> logs = aiAssistantService.listMyQuestionLogs();
-        return Result.success(logs);
+        return Result.success(aiAssistantService.askWithFile(question, file));
     }
 
     @GetMapping("/logs")
@@ -67,11 +55,7 @@ public class AiAssistantController {
         aiAssistantService.submitQuestionLogFeedback(id, feedbackDTO);
         return Result.success();
     }
-    @GetMapping("/stats")
-    public Result<AiDashboardStatsVO> getDashboardStats() {
-        AiDashboardStatsVO stats = aiAssistantService.getDashboardStats();
-        return Result.success(stats);
-    }
+
     @GetMapping("/knowledge-gaps")
     public Result<PageVO<KnowledgeGapVO>> listKnowledgeGaps(@RequestParam(required = false) String keyword,
                                                             @RequestParam(required = false) String category,
@@ -80,11 +64,11 @@ public class AiAssistantController {
                                                             @RequestParam(required = false) Integer size) {
         return Result.success(aiAssistantService.listKnowledgeGaps(keyword, category, status, page, size));
     }
+
     @PostMapping("/knowledge-gaps/{logId}/article")
     public Result<KnowledgeArticleVO> createArticleFromKnowledgeGap(@PathVariable Long logId,
                                                                     @Valid @RequestBody KnowledgeArticleCreateDTO createDTO) {
-        KnowledgeArticleVO article = aiAssistantService.createArticleFromKnowledgeGap(logId, createDTO);
-        return Result.success(article);
+        return Result.success(aiAssistantService.createArticleFromKnowledgeGap(logId, createDTO));
     }
 
     @DeleteMapping("/knowledge-gaps/{logId}")

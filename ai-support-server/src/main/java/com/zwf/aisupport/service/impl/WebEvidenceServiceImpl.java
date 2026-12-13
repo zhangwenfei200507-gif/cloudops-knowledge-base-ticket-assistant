@@ -29,7 +29,6 @@ import java.util.stream.Collectors;
 
 @Service
 public class WebEvidenceServiceImpl implements WebEvidenceService {
-
     private final WebSearchClient webSearchClient;
     private final WebEvidenceMapper webEvidenceMapper;
     private final WebEvidenceSourceMapper webEvidenceSourceMapper;

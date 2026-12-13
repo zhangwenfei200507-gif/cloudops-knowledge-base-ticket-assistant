@@ -11,7 +11,6 @@ import com.zwf.aisupport.entity.KnowledgeArticle;
 import com.zwf.aisupport.mapper.KnowledgeArticleMapper;
 import com.zwf.aisupport.service.KnowledgeArticleService;
 import com.zwf.aisupport.vo.KnowledgeArticleVO;
-import com.zwf.aisupport.vo.KnowledgeCategoryStatsVO;
 import com.zwf.aisupport.vo.PageVO;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,7 +20,6 @@ import java.util.List;
 
 @Service
 public class KnowledgeArticleServiceImpl implements KnowledgeArticleService {
-
     private static final long MAX_ARTICLE_FILE_SIZE = 10 * 1024 * 1024;
 
     private final KnowledgeArticleMapper knowledgeArticleMapper;
@@ -153,12 +151,4 @@ public class KnowledgeArticleServiceImpl implements KnowledgeArticleService {
         knowledgeArticleMapper.archive(id);
         articleChunkManager.archiveArticleChunks(id);
     }
-    @Override
-    public List<KnowledgeCategoryStatsVO> getCategoryStats() {
-        CurrentUserUtil.requireAdmin("Only administrators can access knowledge category stats");
-
-        // Category stats help administrators understand how the knowledge base is organized.
-        return knowledgeArticleMapper.countPublishedArticlesByCategory();
-    }
-
 }

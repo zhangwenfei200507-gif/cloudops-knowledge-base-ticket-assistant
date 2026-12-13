@@ -11,7 +11,6 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/admin/chunks")
 public class AdminDocumentChunkController {
-
     private final DocumentService documentService;
 
     public AdminDocumentChunkController(DocumentService documentService) {

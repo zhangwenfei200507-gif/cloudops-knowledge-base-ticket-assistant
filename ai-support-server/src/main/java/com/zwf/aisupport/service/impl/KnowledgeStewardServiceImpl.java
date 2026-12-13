@@ -6,113 +6,273 @@ import com.zwf.aisupport.common.util.KnowledgeArticleVoMapper;
 import com.zwf.aisupport.common.util.KnowledgeCategoryResolver;
 import com.zwf.aisupport.common.util.PageRequestUtil;
 import com.zwf.aisupport.common.util.TextUtil;
+import com.zwf.aisupport.config.KnowledgeCurationAgentProperties;
 import com.zwf.aisupport.entity.AiQuestionLog;
 import com.zwf.aisupport.entity.DocumentKnowledgeCandidate;
 import com.zwf.aisupport.entity.KnowledgeArticle;
 import com.zwf.aisupport.entity.KnowledgeStewardTask;
 import com.zwf.aisupport.entity.WebEvidence;
+import com.zwf.aisupport.entity.WebEvidenceSource;
 import com.zwf.aisupport.mapper.AiQuestionLogMapper;
 import com.zwf.aisupport.mapper.DocumentKnowledgeCandidateMapper;
 import com.zwf.aisupport.mapper.KnowledgeArticleMapper;
 import com.zwf.aisupport.mapper.KnowledgeStewardTaskMapper;
 import com.zwf.aisupport.mapper.WebEvidenceMapper;
+import com.zwf.aisupport.mapper.WebEvidenceSourceMapper;
 import com.zwf.aisupport.service.KnowledgeStewardService;
-import com.zwf.aisupport.service.LlmGatewayService;
-import com.zwf.aisupport.vo.KnowledgeArticleVO;
+import com.zwf.aisupport.service.agent.AgentTraceCodec;
+import com.zwf.aisupport.service.agent.KnowledgeCurationAgent;
+import com.zwf.aisupport.service.agent.KnowledgeCurationInput;
+import com.zwf.aisupport.service.agent.KnowledgeCurationPublicationService;
+import com.zwf.aisupport.service.agent.KnowledgeTrustEvaluator;
+import com.zwf.aisupport.vo.AiAnswerSourceVO;
 import com.zwf.aisupport.vo.AiAnswerVO;
+import com.zwf.aisupport.vo.KnowledgeArticleVO;
 import com.zwf.aisupport.vo.KnowledgeStewardRunVO;
+import com.zwf.aisupport.vo.KnowledgeStewardSummaryVO;
 import com.zwf.aisupport.vo.KnowledgeStewardTaskVO;
 import com.zwf.aisupport.vo.PageVO;
-import org.springframework.beans.factory.annotation.Value;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.util.Comparator;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
-import java.util.Optional;
+import java.util.concurrent.Executor;
 
+/**
+ * 重构后的自主知识库整理服务。
+ * 由 KnowledgeCurationAgent 驱动多步骤工具核验、可信度门禁、冲突/去重检查与语义重构，
+ * 高可信 AI 回答记录免人工审核直接归纳进知识库并重建语义 Chunk，同时提供完整审计轨迹、反馈联动与一键回滚。
+ */
 @Service
 public class KnowledgeStewardServiceImpl implements KnowledgeStewardService {
+    private static final Logger log = LoggerFactory.getLogger(KnowledgeStewardServiceImpl.class);
 
-    private static final String STATUS_NEEDS_ADMIN_REVIEW = "NEEDS_ADMIN_REVIEW";
-    private static final String ACTION_UPDATE_SECTION = "UPDATE_SECTION";
-    private static final String ACTION_ADD_SECTION = "ADD_SECTION";
-    private static final String ACTION_REJECT_LOW_QUALITY = "REJECT_LOW_QUALITY";
-    private static final String ACTION_NEEDS_MANUAL_CLASSIFICATION = "NEEDS_MANUAL_CLASSIFICATION";
+    public static final String STATUS_AUTO_PUBLISHED = "AUTO_PUBLISHED";
+    public static final String STATUS_QUARANTINED = "QUARANTINED";
+    public static final String STATUS_NEEDS_ADMIN_REVIEW = "NEEDS_ADMIN_REVIEW";
+    public static final String STATUS_APPROVED = "APPROVED";
+    public static final String STATUS_SKIPPED_DUPLICATE = "SKIPPED_DUPLICATE";
+    public static final String STATUS_REJECTED = "REJECTED";
+    public static final String STATUS_ROLLED_BACK = "ROLLED_BACK";
+
+    private static final String SOURCE_AI_ANSWER_LOG = "AI_ANSWER_LOG";
+    private static final String SOURCE_WEB_EVIDENCE = "WEB_EVIDENCE";
+    private static final String SOURCE_DOCUMENT_CANDIDATE = "DOCUMENT_CANDIDATE";
 
     private final WebEvidenceMapper webEvidenceMapper;
+    private final WebEvidenceSourceMapper webEvidenceSourceMapper;
     private final DocumentKnowledgeCandidateMapper documentCandidateMapper;
     private final AiQuestionLogMapper aiQuestionLogMapper;
     private final KnowledgeArticleMapper knowledgeArticleMapper;
     private final KnowledgeStewardTaskMapper taskMapper;
-    private final KnowledgePackReorganizer knowledgePackReorganizer;
-    private final KnowledgeArticleChunkManager articleChunkManager;
-    private final LlmGatewayService llmGatewayService;
-    private final boolean llmEnabled;
+    private final KnowledgeCurationAgent curationAgent;
+    private final KnowledgeCurationPublicationService publicationService;
+    private final AgentTraceCodec agentTraceCodec;
+    private final KnowledgeCurationAgentProperties properties;
+    private final Executor curationExecutor;
 
     public KnowledgeStewardServiceImpl(WebEvidenceMapper webEvidenceMapper,
+                                       WebEvidenceSourceMapper webEvidenceSourceMapper,
                                        DocumentKnowledgeCandidateMapper documentCandidateMapper,
                                        AiQuestionLogMapper aiQuestionLogMapper,
                                        KnowledgeArticleMapper knowledgeArticleMapper,
                                        KnowledgeStewardTaskMapper taskMapper,
-                                       KnowledgePackReorganizer knowledgePackReorganizer,
-                                       KnowledgeArticleChunkManager articleChunkManager,
-                                       LlmGatewayService llmGatewayService,
-                                       @Value("${app.ai.steward.llm-enabled:true}") boolean llmEnabled) {
+                                       KnowledgeCurationAgent curationAgent,
+                                       KnowledgeCurationPublicationService publicationService,
+                                       AgentTraceCodec agentTraceCodec,
+                                       KnowledgeCurationAgentProperties properties,
+                                       @Qualifier("knowledgeCurationExecutor") Executor curationExecutor) {
         this.webEvidenceMapper = webEvidenceMapper;
+        this.webEvidenceSourceMapper = webEvidenceSourceMapper;
         this.documentCandidateMapper = documentCandidateMapper;
         this.aiQuestionLogMapper = aiQuestionLogMapper;
         this.knowledgeArticleMapper = knowledgeArticleMapper;
         this.taskMapper = taskMapper;
-        this.knowledgePackReorganizer = knowledgePackReorganizer;
-        this.articleChunkManager = articleChunkManager;
-        this.llmGatewayService = llmGatewayService;
-        this.llmEnabled = llmEnabled;
+        this.curationAgent = curationAgent;
+        this.publicationService = publicationService;
+        this.agentTraceCodec = agentTraceCodec;
+        this.properties = properties;
+        this.curationExecutor = curationExecutor;
     }
 
     @Override
     public KnowledgeStewardRunVO run(Integer limit) {
         CurrentUserUtil.requireAdmin("Only administrators can run the Knowledge Steward");
         Long currentUserId = CurrentUserUtil.requireCurrentUserId();
-        int safeLimit = Math.max(1, Math.min(limit == null ? 20 : limit, 50));
+        return executeBatchSweep(limit, currentUserId);
+    }
 
+    @Override
+    public KnowledgeStewardRunVO runAutonomousSweep() {
+        return executeBatchSweep(properties.getScheduledBatchLimit(), null);
+    }
+
+    private KnowledgeStewardRunVO executeBatchSweep(Integer limit, Long actorUserId) {
+        int safeLimit = Math.max(1, Math.min(limit == null ? 20 : limit, 50));
         KnowledgeStewardRunVO run = new KnowledgeStewardRunVO();
+
+        // 优先整理 AI 大模型回答记录（直接归纳回答中的高可信运维知识）
+        for (AiQuestionLog questionLog : aiQuestionLogMapper.findStewardCandidates(safeLimit)) {
+            run.setScannedQuestionLogs(run.getScannedQuestionLogs() + 1);
+            processInput(buildInputFromQuestionLog(questionLog, null, actorUserId), actorUserId, run, true, null);
+        }
+        // 整理尚未被回答记录归并的外部证据
         for (WebEvidence evidence : webEvidenceMapper.findPendingReviewLimited(safeLimit)) {
             run.setScannedWebEvidence(run.getScannedWebEvidence() + 1);
-            createTaskIfUseful(buildCandidate(evidence), currentUserId, run);
+            processInput(buildInputFromWebEvidence(evidence, actorUserId), actorUserId, run, true, null);
         }
+        // 整理上传文档提取出的高价值知识候选
         for (DocumentKnowledgeCandidate candidate : documentCandidateMapper.findPendingReviewLimited(safeLimit)) {
             run.setScannedDocumentCandidates(run.getScannedDocumentCandidates() + 1);
-            createTaskIfUseful(buildCandidate(candidate), currentUserId, run);
-        }
-        for (AiQuestionLog log : aiQuestionLogMapper.findStewardCandidates(safeLimit)) {
-            run.setScannedQuestionLogs(run.getScannedQuestionLogs() + 1);
-            createTaskIfUseful(buildCandidate(log), currentUserId, run);
+            processInput(buildInputFromDocumentCandidate(candidate, actorUserId), actorUserId, run, false, null);
         }
         return run;
     }
 
     @Override
-    public void queueAnswerCandidate(AiAnswerVO answer, Long userId) {
-        if (answer == null || userId == null
-                || answer.getSourceWebEvidenceId() == null
-                || !("WEB".equalsIgnoreCase(answer.getSourceType())
-                || "LLM".equalsIgnoreCase(answer.getSourceType()))) {
+    public void curateAnswerLogAsync(AiQuestionLog questionLog, AiAnswerVO answer, Long userId) {
+        if (!isEligibleForAutonomousCuration(questionLog, answer)) {
             return;
         }
 
-        WebEvidence evidence = webEvidenceMapper.findById(answer.getSourceWebEvidenceId());
-        if (evidence == null || !"NEEDS_REVIEW".equalsIgnoreCase(evidence.getStatus())
-                || taskMapper.countActiveBySource("WEB_EVIDENCE", evidence.getId()) > 0) {
+        KnowledgeCurationInput input = buildRealtimeAnswerInput(questionLog, answer, userId);
+        if (input == null || input.sourceId() == null) {
             return;
         }
 
-        KnowledgeStewardTask task = buildRuleBasedTask(buildCandidate(evidence), userId);
-        task.setReasoning("Automatically queued from a WEB or AI_ONLY answer; no extra LLM call was used.");
-        task.setWarnings(appendWarning(task.getWarnings(), "Administrator verification is required before publishing."));
-        taskMapper.insert(task);
+        Runnable task = () -> {
+            try {
+                KnowledgeStewardRunVO run = new KnowledgeStewardRunVO();
+                processInput(input, userId, run, true, null);
+                log.info("Autonomous knowledge curation finished: sourceType={}, sourceId={}, autoPublished={}, quarantined={}, duplicateSkipped={}",
+                        input.sourceType(), input.sourceId(),
+                        run.getAutoPublishedCount(), run.getQuarantinedCount(), run.getSkippedDuplicateCount());
+            } catch (Exception exception) {
+                log.warn("Autonomous knowledge curation failed for source {}#{}: {}",
+                        input.sourceType(), input.sourceId(), exception.getMessage());
+            }
+        };
+
+        if (properties.isAsyncEnabled() && curationExecutor != null) {
+            curationExecutor.execute(task);
+        } else {
+            task.run();
+        }
+    }
+
+    @Override
+    public void onQuestionLogFeedback(AiQuestionLog questionLog) {
+        if (questionLog == null || questionLog.getId() == null || questionLog.getFeedback() == null) {
+            return;
+        }
+        Runnable feedbackTask = () -> {
+            try {
+                KnowledgeStewardTask existing = taskMapper.findLatestBySource(SOURCE_AI_ANSWER_LOG, questionLog.getId());
+                if ("NOT_USEFUL".equalsIgnoreCase(questionLog.getFeedback())) {
+                    if (existing != null && (STATUS_AUTO_PUBLISHED.equals(existing.getStatus()) || STATUS_APPROVED.equals(existing.getStatus()))) {
+                        String note = appendWarning(existing.getWarnings(),
+                                "用户反馈该回答无帮助或可能存在偏差（" + safeText(questionLog.getFeedbackComment(), "未填写原因") + "），建议核查并按需一键回滚。");
+                        taskMapper.flagNegativeFeedback(existing.getId(), note);
+                    }
+                    return;
+                }
+
+                if ("USEFUL".equalsIgnoreCase(questionLog.getFeedback())) {
+                    if (existing != null && (STATUS_AUTO_PUBLISHED.equals(existing.getStatus()) || STATUS_APPROVED.equals(existing.getStatus()))) {
+                        return;
+                    }
+                    KnowledgeCurationInput input = buildInputFromQuestionLog(questionLog, null, questionLog.getUserId());
+                    KnowledgeStewardRunVO run = new KnowledgeStewardRunVO();
+                    processInput(input, questionLog.getUserId(), run, true, existing);
+                }
+            } catch (Exception exception) {
+                log.warn("Feedback-triggered knowledge curation failed for logId={}: {}",
+                        questionLog.getId(), exception.getMessage());
+            }
+        };
+
+        if (properties.isAsyncEnabled() && curationExecutor != null) {
+            curationExecutor.execute(feedbackTask);
+        } else {
+            feedbackTask.run();
+        }
+    }
+
+    @Override
+    public KnowledgeStewardTaskVO curateQuestionLog(Long questionLogId) {
+        CurrentUserUtil.requireAdmin("Only administrators can trigger Agent curation on question logs");
+        Long currentUserId = CurrentUserUtil.requireCurrentUserId();
+        AiQuestionLog questionLog = aiQuestionLogMapper.findById(questionLogId);
+        if (questionLog == null) {
+            throw new BusinessException("AI question log not found");
+        }
+        KnowledgeStewardTask existing = taskMapper.findLatestBySource(SOURCE_AI_ANSWER_LOG, questionLogId);
+        if (existing != null && (STATUS_AUTO_PUBLISHED.equals(existing.getStatus()) || STATUS_APPROVED.equals(existing.getStatus()))) {
+            return toVO(existing);
+        }
+
+        KnowledgeCurationInput input = buildInputFromQuestionLog(questionLog, null, currentUserId);
+        KnowledgeStewardRunVO run = new KnowledgeStewardRunVO();
+        KnowledgeStewardTask processed = processInput(input, currentUserId, run, true, existing);
+        if (processed == null) {
+            throw new BusinessException("该回答记录未通过基础质量或技术领域校验，无法整理归档");
+        }
+        return toVO(processed.getId() != null ? nonNullTask(taskMapper.findById(processed.getId()), processed) : processed);
+    }
+
+    @Override
+    public KnowledgeStewardTaskVO reverify(Long id) {
+        CurrentUserUtil.requireAdmin("Only administrators can re-verify Knowledge Steward tasks");
+        Long currentUserId = CurrentUserUtil.requireCurrentUserId();
+        KnowledgeStewardTask task = requireTask(id);
+        if (!STATUS_QUARANTINED.equals(task.getStatus()) && !STATUS_NEEDS_ADMIN_REVIEW.equals(task.getStatus())) {
+            throw new BusinessException("仅已隔离或待复核状态的任务可以重新触发 Agent 核验");
+        }
+
+        KnowledgeCurationInput input = rebuildInputForExistingTask(task, currentUserId);
+        KnowledgeStewardRunVO run = new KnowledgeStewardRunVO();
+        KnowledgeStewardTask updated = processInput(input, currentUserId, run, true, task);
+        return toVO(updated == null ? requireTask(id) : nonNullTask(taskMapper.findById(id), updated));
+    }
+
+    @Override
+    public KnowledgeStewardTaskVO rollback(Long id) {
+        CurrentUserUtil.requireAdmin("Only administrators can rollback Knowledge Steward tasks");
+        Long currentUserId = CurrentUserUtil.requireCurrentUserId();
+        KnowledgeStewardTask task = requireTask(id);
+        if (!STATUS_AUTO_PUBLISHED.equals(task.getStatus()) && !STATUS_APPROVED.equals(task.getStatus())) {
+            throw new BusinessException("仅已自动归纳或已采纳发布的知识整理任务支持回滚");
+        }
+        KnowledgeStewardTask rolledBack = publicationService.rollbackPublishedTask(task, currentUserId);
+        return toVO(rolledBack);
+    }
+
+    @Override
+    public KnowledgeStewardSummaryVO getSummary() {
+        CurrentUserUtil.requireAdmin("Only administrators can view Knowledge Steward summary");
+        KnowledgeStewardSummaryVO summary = new KnowledgeStewardSummaryVO();
+        summary.setTotalTasks(nullToZero(taskMapper.countAllActive()));
+        summary.setAutoPublishedCount(nullToZero(taskMapper.countAutoPublished()));
+        summary.setApprovedCount(nullToZero(taskMapper.countByStatus(STATUS_APPROVED)));
+        summary.setQuarantinedCount(nullToZero(taskMapper.countByStatus(STATUS_QUARANTINED)));
+        summary.setPendingReviewCount(nullToZero(taskMapper.countByStatus(STATUS_NEEDS_ADMIN_REVIEW)));
+        summary.setSkippedDuplicateCount(nullToZero(taskMapper.countByStatus(STATUS_SKIPPED_DUPLICATE)));
+        summary.setRejectedCount(nullToZero(taskMapper.countByStatus(STATUS_REJECTED)));
+        summary.setRolledBackCount(nullToZero(taskMapper.countByStatus(STATUS_ROLLED_BACK)));
+        BigDecimal avgTrust = taskMapper.averageTrustScore();
+        summary.setAvgTrustScore(avgTrust == null ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP) : avgTrust);
+        summary.setAutoPublishEnabled(properties.isAutoPublishEnabled());
+        summary.setExternalVerificationEnabled(properties.isExternalVerificationEnabled());
+        summary.setScheduledEnabled(properties.isScheduledEnabled());
+        summary.setAutoPublishThreshold(properties.getAutoPublishThreshold());
+        return summary;
     }
 
     @Override
@@ -149,8 +309,8 @@ public class KnowledgeStewardServiceImpl implements KnowledgeStewardService {
     public KnowledgeStewardTaskVO updateTask(Long id, KnowledgeStewardTaskVO updateVO) {
         CurrentUserUtil.requireAdmin("Only administrators can edit Knowledge Steward tasks");
         KnowledgeStewardTask task = requireTask(id);
-        if (!STATUS_NEEDS_ADMIN_REVIEW.equals(task.getStatus())) {
-            throw new BusinessException("Only pending steward tasks can be edited");
+        if (!STATUS_NEEDS_ADMIN_REVIEW.equals(task.getStatus()) && !STATUS_QUARANTINED.equals(task.getStatus())) {
+            throw new BusinessException("Only pending or quarantined steward tasks can be edited");
         }
         task.setProposalTitle(nonBlank(updateVO.getProposalTitle(), task.getProposalTitle()));
         task.setProposalContent(nonBlank(updateVO.getProposalContent(), task.getProposalContent()));
@@ -165,16 +325,15 @@ public class KnowledgeStewardServiceImpl implements KnowledgeStewardService {
     }
 
     @Override
-    @Transactional
     public KnowledgeArticleVO approve(Long id) {
         CurrentUserUtil.requireAdmin("Only administrators can approve Knowledge Steward tasks");
         Long currentUserId = CurrentUserUtil.requireCurrentUserId();
         KnowledgeStewardTask task = requireTask(id);
-        if (!STATUS_NEEDS_ADMIN_REVIEW.equals(task.getStatus())) {
-            throw new BusinessException("Only pending steward tasks can be approved");
+        if (!STATUS_NEEDS_ADMIN_REVIEW.equals(task.getStatus()) && !STATUS_QUARANTINED.equals(task.getStatus())) {
+            throw new BusinessException("Only pending or quarantined steward tasks can be approved");
         }
-        if (ACTION_REJECT_LOW_QUALITY.equals(task.getRecommendedAction())
-                || ACTION_NEEDS_MANUAL_CLASSIFICATION.equals(task.getRecommendedAction())) {
+        if ("REJECT_LOW_QUALITY".equals(task.getRecommendedAction())
+                || "NEEDS_MANUAL_CLASSIFICATION".equals(task.getRecommendedAction())) {
             throw new BusinessException("This task must be edited or rejected before approval");
         }
         if (isUnsafeProposal(task.getProposalContent())) {
@@ -184,32 +343,16 @@ public class KnowledgeStewardServiceImpl implements KnowledgeStewardService {
         KnowledgeArticle targetArticle = task.getTargetArticleId() == null
                 ? null
                 : requireMatchingTargetArticle(task);
-        KnowledgeArticle article = targetArticle == null
-                ? knowledgePackReorganizer.reorganizeOrCreate(
-                task.getProposalTitle(),
-                task.getTargetDomain(),
-                task.getProposalContent(),
-                currentUserId,
-                "Knowledge Steward approved " + task.getSourceType()
-        )
-                : knowledgePackReorganizer.reorganizeExistingById(
-                task.getTargetArticleId(),
-                task.getProposalTitle(),
-                task.getTargetDomain(),
-                task.getProposalContent(),
-                "Knowledge Steward approved " + task.getSourceType()
-        );
-        articleChunkManager.rebuildArticleChunks(article);
-        taskMapper.markApproved(task.getId(), currentUserId, article.getId());
-        return KnowledgeArticleVoMapper.toVO(article);
+        KnowledgeArticle published = publicationService.publishManualApproval(task, targetArticle, currentUserId);
+        return KnowledgeArticleVoMapper.toVO(published);
     }
 
     @Override
     public void reject(Long id) {
         CurrentUserUtil.requireAdmin("Only administrators can reject Knowledge Steward tasks");
         KnowledgeStewardTask task = requireTask(id);
-        if (!STATUS_NEEDS_ADMIN_REVIEW.equals(task.getStatus())) {
-            throw new BusinessException("Only pending steward tasks can be rejected");
+        if (!STATUS_NEEDS_ADMIN_REVIEW.equals(task.getStatus()) && !STATUS_QUARANTINED.equals(task.getStatus())) {
+            throw new BusinessException("Only pending or quarantined steward tasks can be rejected");
         }
         taskMapper.markRejected(task.getId(), CurrentUserUtil.requireCurrentUserId());
     }
@@ -218,232 +361,362 @@ public class KnowledgeStewardServiceImpl implements KnowledgeStewardService {
     public void archive(Long id) {
         CurrentUserUtil.requireAdmin("Only administrators can archive Knowledge Steward tasks");
         KnowledgeStewardTask task = requireTask(id);
-        if ("APPROVED".equals(task.getStatus())) {
-            throw new BusinessException("Approved tasks are part of the knowledge audit trail");
+        if (STATUS_APPROVED.equals(task.getStatus()) || STATUS_AUTO_PUBLISHED.equals(task.getStatus())) {
+            throw new BusinessException("Published tasks are part of the knowledge audit trail; rollback before archiving if needed");
         }
         taskMapper.markArchived(task.getId(), CurrentUserUtil.requireCurrentUserId());
     }
 
-    private void createTaskIfUseful(StewardCandidate candidate, Long currentUserId, KnowledgeStewardRunVO run) {
-        if (candidate == null || candidate.sourceId() == null) {
+    private KnowledgeStewardTask processInput(KnowledgeCurationInput input,
+                                              Long actorUserId,
+                                              KnowledgeStewardRunVO run,
+                                              boolean allowLiveWebSearch,
+                                              KnowledgeStewardTask existingTaskToUpdate) {
+        if (input == null || input.sourceId() == null || input.content() == null || input.content().isBlank()) {
             run.setSkippedLowQuality(run.getSkippedLowQuality() + 1);
-            return;
+            return null;
         }
-        if (taskMapper.countActiveBySource(candidate.sourceType(), candidate.sourceId()) > 0) {
+        boolean updatingExistingTask = existingTaskToUpdate != null && existingTaskToUpdate.getId() != null;
+        if (!updatingExistingTask && taskMapper.countActiveBySource(input.sourceType(), input.sourceId()) > 0) {
             run.setSkippedExistingTasks(run.getSkippedExistingTasks() + 1);
-            return;
+            return null;
         }
 
-        KnowledgeStewardTask task = buildRuleBasedTask(candidate, currentUserId);
-        if (ACTION_REJECT_LOW_QUALITY.equals(task.getRecommendedAction())) {
+        KnowledgeCurationAgent.AgentCurationResult result = curationAgent.evaluateAndPrepare(input, allowLiveWebSearch);
+        run.setLlmCallsAllowed(run.getLlmCallsAllowed() + result.llmCallsUsed());
+
+        if (result.decision() == KnowledgeTrustEvaluator.Decision.REJECT_LOW_QUALITY) {
             run.setSkippedLowQuality(run.getSkippedLowQuality() + 1);
-            return;
+            return null;
         }
-        if (llmEnabled && llmGatewayService.isConfigured() && shouldUseLlm(task)) {
-            llmGatewayService.generateKnowledgeStewardProposal(buildStewardPromptInput(candidate, task))
-                    .map(this::cleanProposal)
-                    .filter(proposal -> !proposal.isBlank())
-                    .ifPresent(proposal -> {
-                        task.setProposalContent(proposal);
-                        task.setReasoning("Generated by Knowledge Steward LLM after rule-based filtering.");
-                    });
-            run.setLlmCallsAllowed(run.getLlmCallsAllowed() + 1);
+
+        KnowledgeStewardTask task = updatingExistingTask ? existingTaskToUpdate : new KnowledgeStewardTask();
+        populateTaskFields(task, input, result, actorUserId);
+
+        if (result.decision() == KnowledgeTrustEvaluator.Decision.SKIP_DUPLICATE) {
+            task.setStatus(STATUS_SKIPPED_DUPLICATE);
+            task.setAutoPublished(false);
+            persistTask(task, updatingExistingTask);
+            run.setSkippedDuplicateCount(run.getSkippedDuplicateCount() + 1);
+            return task;
         }
-        taskMapper.insert(task);
+
+        if (result.decision() == KnowledgeTrustEvaluator.Decision.AUTO_PUBLISH) {
+            publicationService.publishAutonomousResult(task, updatingExistingTask, input, result, actorUserId);
+            run.setCreatedTasks(run.getCreatedTasks() + 1);
+            run.setAutoPublishedCount(run.getAutoPublishedCount() + 1);
+            return task;
+        }
+
+        // 未通过可信度门禁或检测到冲突：安全隔离，绝不污染知识库
+        task.setStatus(STATUS_QUARANTINED);
+        task.setAutoPublished(false);
+        persistTask(task, updatingExistingTask);
         run.setCreatedTasks(run.getCreatedTasks() + 1);
-    }
-
-    private KnowledgeStewardTask buildRuleBasedTask(StewardCandidate candidate, Long currentUserId) {
-        String category = KnowledgeCategoryResolver.infer(candidate.category(), candidate.combinedText());
-        KnowledgeArticle target = findBestTarget(category, candidate.combinedText()).orElse(null);
-        BigDecimal quality = sourceQuality(candidate);
-
-        KnowledgeStewardTask task = new KnowledgeStewardTask();
-        task.setSourceType(candidate.sourceType());
-        task.setSourceId(candidate.sourceId());
-        task.setSourceOrigin(candidate.sourceOrigin());
-        task.setSourceTitle(TextUtil.limit(candidate.title(), 300));
-        task.setSourceQuestion(candidate.question());
-        task.setSourceExcerpt(TextUtil.limit(cleanEvidence(candidate.content()), 1200));
-        task.setTargetDomain(category);
-        task.setTargetArticleId(target == null ? null : target.getId());
-        task.setTargetArticleTitle(target == null ? null : target.getTitle());
-        task.setTargetSection(suggestSection(candidate.combinedText()));
-        task.setDomainConfidence(confidence(category, candidate.combinedText()));
-        task.setCoverageConfidence(new BigDecimal(target == null ? "0.60" : "0.78"));
-        task.setSourceQuality(quality);
-        task.setDuplicateRisk(new BigDecimal(target == null ? "0.20" : "0.55"));
-        task.setRecommendedAction(recommendedAction(candidate, target, quality));
-        task.setProposalTitle(TextUtil.limit(buildProposalTitle(category, candidate.title(), candidate.question()), 300));
-        task.setProposalContent(buildLocalProposal(candidate));
-        task.setReasoning(buildReason(candidate, target, quality));
-        task.setWarnings(buildWarnings(candidate, target, quality));
-        task.setStatus(STATUS_NEEDS_ADMIN_REVIEW);
-        task.setCreatedBy(currentUserId);
+        run.setQuarantinedCount(run.getQuarantinedCount() + 1);
         return task;
     }
 
-    private StewardCandidate buildCandidate(WebEvidence evidence) {
-        return new StewardCandidate(
-                "WEB_EVIDENCE",
+    private void persistTask(KnowledgeStewardTask task, boolean updatingExistingTask) {
+        if (updatingExistingTask && task.getId() != null) {
+            taskMapper.updateAgentEvaluation(task);
+        } else {
+            taskMapper.insert(task);
+        }
+    }
+
+    private void populateTaskFields(KnowledgeStewardTask task,
+                                    KnowledgeCurationInput input,
+                                    KnowledgeCurationAgent.AgentCurationResult result,
+                                    Long actorUserId) {
+        task.setSourceType(input.sourceType());
+        task.setSourceId(input.sourceId());
+        task.setSourceOrigin(input.sourceOrigin());
+        task.setSourceTitle(TextUtil.limit(input.title(), 300));
+        task.setSourceQuestion(input.question());
+        task.setSourceExcerpt(TextUtil.limit(input.content(), 1200));
+        task.setRecommendedAction(result.recommendedAction());
+        task.setTargetDomain(result.targetDomain());
+        task.setTargetArticleId(result.targetArticle() == null ? null : result.targetArticle().getId());
+        task.setTargetArticleTitle(result.targetArticle() == null ? null : result.targetArticle().getTitle());
+        task.setTargetSection(result.targetSection());
+        task.setDomainConfidence(result.domainConfidence());
+        task.setCoverageConfidence(result.coverageConfidence());
+        task.setSourceQuality(result.sourceQuality());
+        task.setDuplicateRisk(result.duplicateRisk());
+        task.setTrustScore(result.trustScore());
+        task.setTrustGrade(result.trustGrade());
+        task.setVerificationStatus(result.verificationStatus());
+        task.setAgentTraceJson(agentTraceCodec.encode(result.traceSteps()));
+        task.setEvidenceUrls(result.evidenceUrls() == null || result.evidenceUrls().isEmpty()
+                ? null
+                : String.join("\n", result.evidenceUrls()));
+        task.setConflictSummary(result.conflictSummary());
+        task.setProposalTitle(TextUtil.limit(result.proposalTitle(), 300));
+        task.setProposalContent(result.proposalContent());
+        task.setReasoning(result.reasoning());
+        task.setWarnings(result.warnings());
+        if (task.getCreatedBy() == null) {
+            task.setCreatedBy(actorUserId);
+        }
+        if (task.getCreatedNewArticle() == null) {
+            task.setCreatedNewArticle(false);
+        }
+    }
+
+    private boolean isEligibleForAutonomousCuration(AiQuestionLog questionLog, AiAnswerVO answer) {
+        String sourceType = answer != null && answer.getSourceType() != null
+                ? answer.getSourceType()
+                : (questionLog == null ? null : questionLog.getSourceType());
+        String answerEngine = answer != null && answer.getAnswerEngine() != null
+                ? answer.getAnswerEngine()
+                : (questionLog == null ? null : questionLog.getAnswerEngine());
+        String content = answer != null && answer.getAnswer() != null
+                ? answer.getAnswer()
+                : (questionLog == null ? null : questionLog.getAnswer());
+
+        if (sourceType == null || "NONE".equalsIgnoreCase(sourceType) || content == null || content.isBlank()) {
+            return false;
+        }
+        if ("WEB".equalsIgnoreCase(sourceType) || "LLM".equalsIgnoreCase(sourceType)) {
+            return true;
+        }
+        // 对于上传文档经 LLM 综合生成的新运维结论，同样允许进入 Agent 整理评估（纯内部已有文章复述跳过，避免自循环）
+        return "DOCUMENT".equalsIgnoreCase(sourceType) && "LLM".equalsIgnoreCase(answerEngine);
+    }
+
+    private KnowledgeCurationInput buildRealtimeAnswerInput(AiQuestionLog questionLog, AiAnswerVO answer, Long userId) {
+        if (questionLog != null && questionLog.getId() != null) {
+            return buildInputFromQuestionLog(questionLog, answer, userId);
+        }
+        // 兼容未持久化 QuestionLog 主键（例如部分旧单元测试或直接调用 queueAnswerCandidate）的场景
+        if (answer != null && answer.getSourceWebEvidenceId() != null) {
+            WebEvidence evidence = webEvidenceMapper.findById(answer.getSourceWebEvidenceId());
+            if (evidence != null) {
+                return buildInputFromWebEvidenceWithAnswer(evidence, answer, userId);
+            }
+        }
+        return null;
+    }
+
+    private KnowledgeCurationInput buildInputFromQuestionLog(AiQuestionLog questionLog, AiAnswerVO answer, Long actorUserId) {
+        WebEvidence linkedEvidence = null;
+        Long webEvidenceId = answer == null ? null : answer.getSourceWebEvidenceId();
+        if (webEvidenceId != null) {
+            linkedEvidence = webEvidenceMapper.findById(webEvidenceId);
+        }
+        List<String> urls = new ArrayList<>();
+        boolean officialSource = false;
+        BigDecimal credibility = null;
+        String referenceExcerpt = null;
+
+        if (answer != null && answer.getSources() != null) {
+            for (AiAnswerSourceVO src : answer.getSources()) {
+                if (src.getSourceUrl() != null && !src.getSourceUrl().isBlank()) {
+                    urls.add(src.getSourceUrl().trim());
+                }
+                if (src.getSourceScore() != null && credibility == null) {
+                    credibility = BigDecimal.valueOf(src.getSourceScore()).setScale(2, RoundingMode.HALF_UP);
+                }
+                if (referenceExcerpt == null && src.getPreviewContent() != null && !src.getPreviewContent().isBlank()) {
+                    referenceExcerpt = TextUtil.limit(src.getPreviewContent(), 1600);
+                }
+            }
+        }
+        if (answer != null && answer.getSourceUrl() != null && !answer.getSourceUrl().isBlank()) {
+            urls.add(answer.getSourceUrl().trim());
+        }
+
+        if (linkedEvidence != null) {
+            List<WebEvidenceSource> evidenceSources = safeLoadEvidenceSources(linkedEvidence.getId());
+            for (WebEvidenceSource src : evidenceSources) {
+                if (src.getUrl() != null && !src.getUrl().isBlank()) {
+                    urls.add(src.getUrl().trim());
+                }
+                if (Boolean.TRUE.equals(src.getOfficialSource())) {
+                    officialSource = true;
+                }
+            }
+            if (linkedEvidence.getUrl() != null && !linkedEvidence.getUrl().isBlank()) {
+                urls.add(linkedEvidence.getUrl().trim());
+            }
+            if (linkedEvidence.getCredibilityScore() != null) {
+                credibility = linkedEvidence.getCredibilityScore();
+            }
+            if (referenceExcerpt == null) {
+                referenceExcerpt = linkedEvidence.getExtractedContent();
+            }
+        }
+
+        String sourceOrigin = resolveOriginFromLog(questionLog, linkedEvidence);
+        String content = (answer != null && answer.getAnswer() != null && !answer.getAnswer().isBlank())
+                ? answer.getAnswer()
+                : questionLog.getAnswer();
+        String category = KnowledgeCategoryResolver.infer(
+                linkedEvidence == null ? null : linkedEvidence.getCategory(),
+                safeText(questionLog.getQuestion(), "") + " " + safeText(content, "")
+        );
+
+        return new KnowledgeCurationInput(
+                SOURCE_AI_ANSWER_LOG,
+                questionLog.getId(),
+                sourceOrigin,
+                questionLog.getSourceTitle(),
+                questionLog.getQuestion(),
+                content,
+                category,
+                answer == null ? (linkedEvidence == null ? null : linkedEvidence.getDomain()) : answer.getSourceDomain(),
+                questionLog.getAnswerMode(),
+                questionLog.getAnswerEngine(),
+                questionLog.getFeedback(),
+                credibility,
+                officialSource,
+                new ArrayList<>(new LinkedHashSet<>(urls)),
+                referenceExcerpt,
+                linkedEvidence == null ? null : linkedEvidence.getId(),
+                null,
+                questionLog.getId(),
+                actorUserId == null ? questionLog.getUserId() : actorUserId
+        );
+    }
+
+    private KnowledgeCurationInput buildInputFromWebEvidence(WebEvidence evidence, Long actorUserId) {
+        return buildInputFromWebEvidenceWithAnswer(evidence, null, actorUserId);
+    }
+
+    private KnowledgeCurationInput buildInputFromWebEvidenceWithAnswer(WebEvidence evidence, AiAnswerVO answer, Long actorUserId) {
+        List<WebEvidenceSource> sources = safeLoadEvidenceSources(evidence.getId());
+        LinkedHashSet<String> urls = new LinkedHashSet<>();
+        boolean official = false;
+        for (WebEvidenceSource src : sources) {
+            if (src.getUrl() != null && !src.getUrl().isBlank()) {
+                urls.add(src.getUrl().trim());
+            }
+            if (Boolean.TRUE.equals(src.getOfficialSource())) {
+                official = true;
+            }
+        }
+        if (evidence.getUrl() != null && !evidence.getUrl().isBlank()) {
+            urls.add(evidence.getUrl().trim());
+        }
+        String content = (answer != null && answer.getAnswer() != null && !answer.getAnswer().isBlank())
+                ? answer.getAnswer()
+                : (evidence.getSuggestedArticleContent() == null || evidence.getSuggestedArticleContent().isBlank()
+                ? evidence.getExtractedContent()
+                : evidence.getSuggestedArticleContent());
+
+        return new KnowledgeCurationInput(
+                SOURCE_WEB_EVIDENCE,
                 evidence.getId(),
                 evidence.getEvidenceOrigin(),
                 evidence.getSuggestedArticleTitle() == null ? evidence.getTitle() : evidence.getSuggestedArticleTitle(),
                 evidence.getQuestion(),
-                evidence.getSuggestedArticleContent() == null ? evidence.getExtractedContent() : evidence.getSuggestedArticleContent(),
+                content,
                 evidence.getCategory(),
-                evidence.getDomain()
+                evidence.getDomain(),
+                answer == null ? ("LLM_GENERATED".equalsIgnoreCase(evidence.getEvidenceOrigin()) ? "AI_ONLY" : "WEB_SEARCH") : answer.getAnswerMode(),
+                answer == null ? ("LLM_GENERATED".equalsIgnoreCase(evidence.getEvidenceOrigin()) ? "LLM" : "DETERMINISTIC") : answer.getAnswerEngine(),
+                null,
+                evidence.getCredibilityScore(),
+                official,
+                new ArrayList<>(urls),
+                evidence.getExtractedContent(),
+                evidence.getId(),
+                null,
+                null,
+                actorUserId == null ? evidence.getCreatedBy() : actorUserId
         );
     }
 
-    private StewardCandidate buildCandidate(DocumentKnowledgeCandidate candidate) {
-        return new StewardCandidate(
-                "DOCUMENT_CANDIDATE",
+    private KnowledgeCurationInput buildInputFromDocumentCandidate(DocumentKnowledgeCandidate candidate, Long actorUserId) {
+        return new KnowledgeCurationInput(
+                SOURCE_DOCUMENT_CANDIDATE,
                 candidate.getId(),
                 "DOCUMENT",
                 candidate.getTitle(),
                 null,
                 candidate.getContent(),
                 candidate.getCategory(),
-                null
+                null,
+                "INTERNAL_RAG",
+                "DOCUMENT",
+                null,
+                candidate.getImportanceScore(),
+                false,
+                List.of(),
+                candidate.getContent(),
+                null,
+                candidate.getId(),
+                null,
+                actorUserId == null ? candidate.getCreatedBy() : actorUserId
         );
     }
 
-    private StewardCandidate buildCandidate(AiQuestionLog log) {
-        return new StewardCandidate(
-                "AI_ANSWER_LOG",
-                log.getId(),
-                log.getSourceType(),
-                log.getSourceTitle(),
-                log.getQuestion(),
-                log.getAnswer(),
-                KnowledgeCategoryResolver.infer(log.getQuestion() + " " + log.getAnswer()),
-                null
+    private KnowledgeCurationInput rebuildInputForExistingTask(KnowledgeStewardTask task, Long actorUserId) {
+        if (SOURCE_AI_ANSWER_LOG.equalsIgnoreCase(task.getSourceType()) && task.getSourceId() != null) {
+            AiQuestionLog logRecord = aiQuestionLogMapper.findById(task.getSourceId());
+            if (logRecord != null) {
+                return buildInputFromQuestionLog(logRecord, null, actorUserId);
+            }
+        }
+        if (SOURCE_WEB_EVIDENCE.equalsIgnoreCase(task.getSourceType()) && task.getSourceId() != null) {
+            WebEvidence evidence = webEvidenceMapper.findById(task.getSourceId());
+            if (evidence != null) {
+                return buildInputFromWebEvidence(evidence, actorUserId);
+            }
+        }
+        if (SOURCE_DOCUMENT_CANDIDATE.equalsIgnoreCase(task.getSourceType()) && task.getSourceId() != null) {
+            DocumentKnowledgeCandidate candidate = documentCandidateMapper.findById(task.getSourceId());
+            if (candidate != null) {
+                return buildInputFromDocumentCandidate(candidate, actorUserId);
+            }
+        }
+        return new KnowledgeCurationInput(
+                task.getSourceType(),
+                task.getSourceId(),
+                task.getSourceOrigin(),
+                task.getSourceTitle(),
+                task.getSourceQuestion(),
+                nonBlank(task.getSourceExcerpt(), task.getProposalContent()),
+                task.getTargetDomain(),
+                null,
+                "AI_ONLY",
+                "LLM",
+                null,
+                task.getSourceQuality(),
+                false,
+                parseUrlList(task.getEvidenceUrls()),
+                task.getSourceExcerpt(),
+                SOURCE_WEB_EVIDENCE.equalsIgnoreCase(task.getSourceType()) ? task.getSourceId() : null,
+                SOURCE_DOCUMENT_CANDIDATE.equalsIgnoreCase(task.getSourceType()) ? task.getSourceId() : null,
+                SOURCE_AI_ANSWER_LOG.equalsIgnoreCase(task.getSourceType()) ? task.getSourceId() : null,
+                actorUserId
         );
     }
 
-    private Optional<KnowledgeArticle> findBestTarget(String category, String text) {
-        String normalizedText = TextUtil.normalizeSearchText(text);
-        return knowledgeArticleMapper.findPublishedArticles().stream()
-                .filter(article -> category != null && category.equalsIgnoreCase(article.getCategory()))
-                .map(article -> new ArticleMatch(article, scoreArticle(article, normalizedText)))
-                .filter(match -> match.score() >= 2)
-                .max(Comparator.comparingInt(ArticleMatch::score))
-                .map(ArticleMatch::article);
+    private List<WebEvidenceSource> safeLoadEvidenceSources(Long evidenceId) {
+        if (evidenceId == null || webEvidenceSourceMapper == null) {
+            return List.of();
+        }
+        try {
+            List<WebEvidenceSource> list = webEvidenceSourceMapper.findByEvidenceId(evidenceId);
+            return list == null ? List.of() : list;
+        } catch (Exception ignored) {
+            return List.of();
+        }
     }
 
-    private int scoreArticle(KnowledgeArticle article, String normalizedText) {
-        int score = 0;
-        String articleText = TextUtil.normalizeSearchText(article.getTitle() + " " + article.getContent());
-        for (String term : normalizedText.split("[^a-z0-9+#./_-]+")) {
-            if (term.length() >= 5 && articleText.contains(term)) {
-                score++;
-            }
+    private String resolveOriginFromLog(AiQuestionLog questionLog, WebEvidence linkedEvidence) {
+        if (linkedEvidence != null && linkedEvidence.getEvidenceOrigin() != null) {
+            return linkedEvidence.getEvidenceOrigin();
         }
-        return score;
-    }
-
-    private record ArticleMatch(KnowledgeArticle article, int score) {
-    }
-
-    private String recommendedAction(StewardCandidate candidate, KnowledgeArticle target, BigDecimal quality) {
-        if (quality.compareTo(new BigDecimal("0.45")) < 0) {
-            return ACTION_REJECT_LOW_QUALITY;
+        if ("WEB".equalsIgnoreCase(questionLog.getSourceType())) {
+            return "WEB_SEARCH";
         }
-        if ("General".equalsIgnoreCase(KnowledgeCategoryResolver.infer(candidate.category(), candidate.combinedText()))) {
-            return ACTION_NEEDS_MANUAL_CLASSIFICATION;
+        if ("LLM".equalsIgnoreCase(questionLog.getSourceType())) {
+            return "LLM_GENERATED";
         }
-        return target == null ? ACTION_ADD_SECTION : ACTION_UPDATE_SECTION;
-    }
-
-    private boolean shouldUseLlm(KnowledgeStewardTask task) {
-        return !ACTION_REJECT_LOW_QUALITY.equals(task.getRecommendedAction())
-                && task.getSourceQuality().compareTo(new BigDecimal("0.65")) >= 0;
-    }
-
-    private BigDecimal sourceQuality(StewardCandidate candidate) {
-        String text = TextUtil.safeLower(candidate.combinedText());
-        BigDecimal score = new BigDecimal("0.65");
-        if (TextUtil.containsAny(text, "official", "docs.", "kubernetes.io", "docker.com", "postgresql.org", "redis.io", "spring.io")) {
-            score = score.add(new BigDecimal("0.20"));
-        }
-        if (TextUtil.containsAny(text, "advertisement", "sponsored", "course", "bootcamp", "pricing", "sign up", "enroll")) {
-            score = score.subtract(new BigDecimal("0.35"));
-        }
-        if (candidate.content() == null || candidate.content().length() < 120) {
-            score = score.subtract(new BigDecimal("0.25"));
-        }
-        return score.max(BigDecimal.ZERO).min(BigDecimal.ONE);
-    }
-
-    private BigDecimal confidence(String category, String text) {
-        if (category == null || "General".equalsIgnoreCase(category)) {
-            return new BigDecimal("0.35");
-        }
-        String normalized = TextUtil.safeLower(text);
-        return normalized.contains(category.toLowerCase(Locale.ROOT).split(" ")[0])
-                ? new BigDecimal("0.88")
-                : new BigDecimal("0.72");
-    }
-
-    private String suggestSection(String text) {
-        String normalized = TextUtil.safeLower(text);
-        if (TextUtil.containsAny(normalized, "error", "failure", "timeout", "diagnose", "troubleshoot", "check")) {
-            return "Troubleshooting";
-        }
-        if (TextUtil.containsAny(normalized, "configure", "setting", "yaml", "property", "environment")) {
-            return "Configuration";
-        }
-        if (TextUtil.containsAny(normalized, "should", "avoid", "recommend", "best practice")) {
-            return "Best Practices";
-        }
-        return "Core Concepts";
-    }
-
-    private String buildLocalProposal(StewardCandidate candidate) {
-        String section = suggestSection(candidate.combinedText());
-        return ("## " + section + "\n\n" + formatKnowledgeBullets(cleanEvidence(candidate.content()))).trim();
-    }
-
-    private String formatKnowledgeBullets(String content) {
-        List<String> points = cleanEvidence(content).lines()
-                .map(String::trim)
-                .filter(line -> line.length() >= 24)
-                .filter(line -> !isUnsafeProposal(line))
-                .limit(6)
-                .map(line -> "- " + TextUtil.limit(line.replaceAll("^[-*]\\s*", ""), 260))
-                .toList();
-        if (points.isEmpty()) {
-            return "- Add a concise, verified technical explanation before approval.";
-        }
-        return String.join("\n", points);
-    }
-
-    private String cleanEvidence(String content) {
-        if (content == null) {
-            return "";
-        }
-        return content
-                .replaceAll("(?im)^\\s*#{1,6}\\s*", "")
-                .replaceAll("(?im)^\\s*(Title|Purpose|Knowledge Candidate|Reviewed Model Answer|Reviewed Web Answer|Original question|Observed answer|Review checklist)\\s*:?.*$", "")
-                .replaceAll("(?im)^\\s*-?\\s*https?://\\S+\\s*$", "")
-                .replaceAll("\\n{3,}", "\n\n")
-                .trim();
-    }
-
-    private String cleanProposal(String proposal) {
-        String cleaned = cleanEvidence(proposal);
-        int changeStart = cleaned.toLowerCase(Locale.ROOT).indexOf("proposed article change:");
-        if (changeStart >= 0) {
-            cleaned = cleaned.substring(changeStart + "proposed article change:".length());
-            int nextField = cleaned.toLowerCase(Locale.ROOT).indexOf("chunk regeneration notes:");
-            if (nextField >= 0) {
-                cleaned = cleaned.substring(0, nextField);
-            }
-        }
-        return cleanEvidence(cleaned)
-                .replaceAll("(?im)^\\s*Source references\\s*:?.*$", "")
-                .trim();
+        return questionLog.getSourceType();
     }
 
     private boolean isUnsafeProposal(String content) {
@@ -452,63 +725,6 @@ public class KnowledgeStewardServiceImpl implements KnowledgeStewardService {
                 "knowledge candidate", "reviewed model answer", "reviewed web answer",
                 "original question", "observed answer", "review checklist",
                 "advertisement", "sponsored", "course curriculum", "javascript", "window.", "document.");
-    }
-
-    private String buildStewardPromptInput(StewardCandidate candidate, KnowledgeStewardTask task) {
-        String targetExcerpt = task.getTargetArticleId() == null
-                ? "No existing article selected."
-                : knowledgeArticleMapper.findById(task.getTargetArticleId()).getContent();
-        return """
-                Source type: %s
-                Source origin: %s
-                Source title: %s
-                Source question: %s
-                Evidence domain: %s
-                Target domain: %s
-                Target section: %s
-                Target article excerpt:
-                %s
-
-                Evidence to review:
-                %s
-                """.formatted(
-                candidate.sourceType(),
-                candidate.sourceOrigin(),
-                candidate.title(),
-                candidate.question(),
-                candidate.category(),
-                task.getTargetDomain(),
-                task.getTargetSection(),
-                TextUtil.limit(targetExcerpt, 1800),
-                TextUtil.limit(cleanEvidence(candidate.content()), 2600)
-        );
-    }
-
-    private String buildProposalTitle(String category, String title, String question) {
-        String base = title == null || title.isBlank() ? question : title;
-        if (base == null || base.isBlank()) {
-            base = category + " Knowledge Update";
-        }
-        return category + ": " + TextUtil.limit(base
-                .replaceAll("(?i)^(reviewed|external evidence|document insight)\\s*:?\\s*", "")
-                .replaceAll("(?i)\\b(runbooks?|playbooks?|sops?)\\b", "")
-                .replaceAll("\\s+", " ")
-                .trim(), 180);
-    }
-
-    private String buildReason(StewardCandidate candidate, KnowledgeArticle target, BigDecimal quality) {
-        return "Source " + candidate.sourceType() + " has quality " + quality
-                + " and maps to " + (target == null ? "a new or admin-selected Knowledge Pack" : target.getTitle()) + ".";
-    }
-
-    private String buildWarnings(StewardCandidate candidate, KnowledgeArticle target, BigDecimal quality) {
-        if (quality.compareTo(new BigDecimal("0.60")) < 0) {
-            return "Source quality is moderate. Administrator should verify accuracy before approval.";
-        }
-        if (target == null) {
-            return "No strong existing target was found. Confirm whether this should update an existing pack before creating new knowledge.";
-        }
-        return "";
     }
 
     private KnowledgeStewardTask requireTask(Long id) {
@@ -539,11 +755,34 @@ public class KnowledgeStewardServiceImpl implements KnowledgeStewardService {
         return value == null || value.isBlank() ? fallback : value.trim();
     }
 
+    private String safeText(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value.trim();
+    }
+
+    private long nullToZero(Long value) {
+        return value == null ? 0L : value;
+    }
+
     private String appendWarning(String existing, String addition) {
         if (existing == null || existing.isBlank()) {
             return addition;
         }
         return existing.trim() + " " + addition;
+    }
+
+    private KnowledgeStewardTask nonNullTask(KnowledgeStewardTask preferred, KnowledgeStewardTask fallback) {
+        return preferred == null ? fallback : preferred;
+    }
+
+    private List<String> parseUrlList(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(raw.split("\\R+"))
+                .map(String::trim)
+                .filter(url -> !url.isBlank())
+                .distinct()
+                .toList();
     }
 
     private KnowledgeStewardTaskVO toVO(KnowledgeStewardTask task) {
@@ -564,36 +803,29 @@ public class KnowledgeStewardServiceImpl implements KnowledgeStewardService {
         vo.setCoverageConfidence(task.getCoverageConfidence());
         vo.setSourceQuality(task.getSourceQuality());
         vo.setDuplicateRisk(task.getDuplicateRisk());
+        vo.setTrustScore(task.getTrustScore());
+        vo.setTrustGrade(task.getTrustGrade());
+        vo.setVerificationStatus(task.getVerificationStatus());
+        vo.setAutoPublished(Boolean.TRUE.equals(task.getAutoPublished()));
         vo.setProposalTitle(task.getProposalTitle());
         vo.setProposalContent(task.getProposalContent());
         vo.setReasoning(task.getReasoning());
         vo.setWarnings(task.getWarnings());
+        vo.setConflictSummary(task.getConflictSummary());
+        vo.setEvidenceUrls(parseUrlList(task.getEvidenceUrls()));
+        vo.setAgentTrace(agentTraceCodec.decode(task.getAgentTraceJson()));
+        vo.setBeforeTitle(task.getBeforeTitle());
+        vo.setBeforeContent(task.getBeforeContent());
+        vo.setAfterContent(task.getAfterContent());
+        vo.setCreatedNewArticle(Boolean.TRUE.equals(task.getCreatedNewArticle()));
         vo.setStatus(task.getStatus());
         vo.setCreatedBy(task.getCreatedBy());
         vo.setReviewedBy(task.getReviewedBy());
         vo.setConvertedArticleId(task.getConvertedArticleId());
+        vo.setRolledBackBy(task.getRolledBackBy());
+        vo.setRolledBackTime(task.getRolledBackTime());
         vo.setCreatedTime(task.getCreatedTime());
         vo.setReviewedTime(task.getReviewedTime());
         return vo;
-    }
-
-    private record StewardCandidate(String sourceType,
-                                    Long sourceId,
-                                    String sourceOrigin,
-                                    String title,
-                                    String question,
-                                    String content,
-                                    String category,
-                                    String sourceDomain) {
-
-        private String combinedText() {
-            return String.join(" ",
-                    title == null ? "" : title,
-                    question == null ? "" : question,
-                    content == null ? "" : content,
-                    category == null ? "" : category,
-                    sourceDomain == null ? "" : sourceDomain
-            );
-        }
     }
 }

@@ -7,7 +7,6 @@ import java.time.LocalDateTime;
 
 @Data
 public class KnowledgeStewardTask {
-
     private Long id;
     private String sourceType;
     private Long sourceId;
@@ -32,6 +31,19 @@ public class KnowledgeStewardTask {
     private Long createdBy;
     private Long reviewedBy;
     private Long convertedArticleId;
+    private BigDecimal trustScore;
+    private String trustGrade;
+    private String verificationStatus;
+    private Boolean autoPublished;
+    private String agentTraceJson;
+    private String evidenceUrls;
+    private String conflictSummary;
+    private String beforeTitle;
+    private String beforeContent;
+    private String afterContent;
+    private Boolean createdNewArticle;
+    private Long rolledBackBy;
+    private LocalDateTime rolledBackTime;
     private LocalDateTime createdTime;
     private LocalDateTime reviewedTime;
 }

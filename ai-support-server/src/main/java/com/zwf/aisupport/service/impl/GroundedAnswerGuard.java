@@ -8,7 +8,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class GroundedAnswerGuard {
-
     private static final Pattern URL_PATTERN = Pattern.compile("https?://\\S+", Pattern.CASE_INSENSITIVE);
     private static final Pattern REFERENCES_HEADING = Pattern.compile("(?im)^\\s*(?:#{1,3}\\s*)?references\\s*$");
 

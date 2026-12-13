@@ -6,7 +6,6 @@ import java.time.LocalDateTime;
 
 @Data
 public class DocumentChunkAdminVO {
-
     private Long id;
     private Long documentId;
     private String originalFilename;

@@ -17,7 +17,6 @@ import java.util.List;
  */
 @Component
 public class SchemaCompatibilityChecker implements ApplicationRunner {
-
     private static final Logger log = LoggerFactory.getLogger(SchemaCompatibilityChecker.class);
 
     private final JdbcTemplate jdbcTemplate;
@@ -43,7 +42,12 @@ public class SchemaCompatibilityChecker implements ApplicationRunner {
                     "ai_question_logs.answer_mode",
                     "ai_question_logs.answer_engine",
                     "ai_question_logs.retrieval_trace_json",
-                    "web_evidence_sources.source_type"
+                    "web_evidence_sources.source_type",
+                    "knowledge_steward_tasks.trust_score",
+                    "knowledge_steward_tasks.verification_status",
+                    "knowledge_steward_tasks.auto_published",
+                    "knowledge_steward_tasks.agent_trace_json",
+                    "knowledge_steward_tasks.before_content"
             ).stream()
                     .filter(value -> !columnExists(value.substring(0, value.indexOf('.')), value.substring(value.indexOf('.') + 1)))
                     .toList();

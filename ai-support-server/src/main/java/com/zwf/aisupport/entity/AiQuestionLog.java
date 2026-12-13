@@ -6,7 +6,6 @@ import java.time.LocalDateTime;
 
 @Data
 public class AiQuestionLog {
-
     private Long id;
     private Long userId;
     private String question;

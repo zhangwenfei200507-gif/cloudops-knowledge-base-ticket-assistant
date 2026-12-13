@@ -7,7 +7,6 @@ import java.time.LocalDateTime;
 
 @Data
 public class WebEvidenceSource {
-
     private Long id;
     private Long evidenceId;
     private String title;

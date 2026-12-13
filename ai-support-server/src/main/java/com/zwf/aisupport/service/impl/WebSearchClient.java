@@ -37,7 +37,6 @@ import java.util.regex.Pattern;
 
 @Component
 public class WebSearchClient {
-
     private static final Logger log = LoggerFactory.getLogger(WebSearchClient.class);
 
     private static final int MAX_CONTENT_LENGTH = 5000;

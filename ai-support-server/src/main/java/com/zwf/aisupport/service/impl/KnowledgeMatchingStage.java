@@ -11,7 +11,6 @@ import java.util.Locale;
 
 @Component
 public class KnowledgeMatchingStage {
-
     private final KnowledgeArticleMapper knowledgeArticleMapper;
 
     public KnowledgeMatchingStage(KnowledgeArticleMapper knowledgeArticleMapper) {

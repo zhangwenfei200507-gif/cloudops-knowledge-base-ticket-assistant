@@ -12,7 +12,6 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class UserServiceImpl implements UserService {
-
     private final UserMapper userMapper;
     private final StringRedisTemplate redis;
 

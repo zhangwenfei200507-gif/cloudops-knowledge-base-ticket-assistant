@@ -19,7 +19,6 @@ import java.util.List;
 
 @Service
 public class DocumentKnowledgeCandidateServiceImpl implements DocumentKnowledgeCandidateService {
-
     private final DocumentKnowledgeCandidateMapper candidateMapper;
     private final KnowledgeArticleMapper knowledgeArticleMapper;
     private final KnowledgePackReorganizer knowledgePackReorganizer;
@@ -141,5 +140,4 @@ public class DocumentKnowledgeCandidateServiceImpl implements DocumentKnowledgeC
         }
         return candidate;
     }
-
 }

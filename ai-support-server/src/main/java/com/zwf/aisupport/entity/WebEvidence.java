@@ -8,7 +8,6 @@ import java.util.List;
 
 @Data
 public class WebEvidence {
-
     private Long id;
     private String question;
     private String query;

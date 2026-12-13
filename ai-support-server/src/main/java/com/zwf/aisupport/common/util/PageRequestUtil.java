@@ -1,7 +1,6 @@
 package com.zwf.aisupport.common.util;
 
 public final class PageRequestUtil {
-
     private static final int DEFAULT_PAGE = 1;
     private static final int DEFAULT_SIZE = 10;
     private static final int MAX_SIZE = 100;

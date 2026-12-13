@@ -146,9 +146,17 @@ export const deleteWebEvidence = (id) => requestJson(`/api/admin/web-evidence/${
 
 export const getDocumentKnowledgeCandidates = (params = {}) => requestJson(`/api/admin/document-knowledge-candidates${buildQuery(params)}`);
 
+export const getKnowledgeStewardSummary = () => requestJson('/api/admin/knowledge-steward/summary');
+
 export const runKnowledgeSteward = (limit = 20) => requestJson(`/api/admin/knowledge-steward/run${buildQuery({ limit })}`, { method: 'POST' });
 
+export const curateAiQuestionLog = (logId) => requestJson(`/api/admin/knowledge-steward/logs/${logId}/curate`, { method: 'POST' });
+
 export const getKnowledgeStewardTasks = (params = {}) => requestJson(`/api/admin/knowledge-steward/tasks${buildQuery(params)}`);
+
+export const reverifyKnowledgeStewardTask = (id) => requestJson(`/api/admin/knowledge-steward/tasks/${id}/reverify`, { method: 'POST' });
+
+export const rollbackKnowledgeStewardTask = (id) => requestJson(`/api/admin/knowledge-steward/tasks/${id}/rollback`, { method: 'POST' });
 
 export const approveKnowledgeStewardTask = (id) => requestJson(`/api/admin/knowledge-steward/tasks/${id}/approve`, { method: 'POST' });
 

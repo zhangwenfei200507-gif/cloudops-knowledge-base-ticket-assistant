@@ -1,65 +1,62 @@
 # CloudOps Knowledge Base & Ticket Assistant
 
-## Project Overview
+## 项目概览
 
-A full-stack CloudOps support application that combines ticket handling, an internal knowledge base, document-backed answers and optional LLM synthesis. It is a personal software project and is not presented as commercial production software.
+CloudOps 是一款面向云运维支持场景的全栈智能知识库与工单协同系统，集成了内部知识包检索、文档语义分块、可信外部证据验证、**自主知识整理 Agent（高可信免审自动归档）**、工单升级流转与全站中英双语切换能力。
 
-## Interface
+## 界面展示
 
-See the [screenshot gallery](ui/screenshots/README.md) for the sign-in page, support workspace, and administration views. The gallery identifies which screens use demonstration data.
+最新 10 张全站核心高清界面截图见 [UI 截图图库](ui/screenshots/README.md)（包含登录页、用户支持工作台与反馈闭环、工单升级、管理台总览、自主知识整理 Agent 控制台、文件提取候选、外部证据、AI 活动分析、知识包详情与用户权限管理）。
 
-## Problem and Motivation
+## 核心特性
 
-Support teams need answers grounded in internal runbooks and a clear route to human help when the available evidence is insufficient. This application models that loop with searchable documents, source references, feedback and ticket creation.
+- **自主知识整理 Agent（免人工审核高可信归档）**：基于多步工具调用（内部知识定位、针对 `AI_ONLY` 回答的外部官方文档交叉核验、双语语义去重与数值/策略冲突检测）、6 维加权可信度门禁 + 7 条安全红线、以及独立质检反思器（Critic + Self-Repair），达标自动重构入库并保留前后快照支持一键回滚，风险项自动安全隔离。
+- **用户反馈闭环**：支持工作台提供「有帮助 / 需改进」反馈，实时联动 Agent 触发补录核验或负反馈回滚告警。
+- **全站中英自由切换**：全局 `中 / EN` 切换按钮，覆盖导航、面板、筛选、状态、提示与原生确认弹窗，同时严格保护知识文章、AI 回答正文与代码块保持原文。
+- **证据优先的知识与工单协同**：内部知识包与文档分块优先检索、可选可信网页与 OpenAI 综合回答，证据不足时一键起草支持工单。
+- **OAuth2 / JWT 与角色权限控制**：基于 Spring Security、JWT 与 Redis 会话版本管理实现管理员与普通用户权限隔离。
 
-## Key Features
+## 技术栈
 
-- Ticket creation, assignment, resolution and closure workflows.
-- Knowledge article and uploaded TXT/Markdown document management, chunking, search and archive operations.
-- Internal-first lexical/full-text evidence retrieval; optional trusted-web evidence and optional OpenAI synthesis.
-- Source references, answer feedback, knowledge-gap tracking and escalation to a ticket when unresolved.
-- OAuth2/JWT authentication and role-aware administration when provider and backend configuration is available.
+Java 17、Spring Boot 3.5.x、Spring Security、MyBatis、PostgreSQL、Redis、React 19、Vite、Docker Compose、Maven。
 
-## Technology Stack
-
-Java 17, Spring Boot 3.5.x, Spring Security, MyBatis, PostgreSQL, Redis, React 19, Vite, JavaScript/JSX, Docker Compose and Maven. The repository includes a Flyway dependency, but current database bootstrap behavior is based on versioned SQL scripts; runtime migration execution was not verified.
-
-## System Architecture
+## 系统架构
 
 ```mermaid
 flowchart LR
-  Browser[React and Vite UI] --> API[Spring Boot REST controllers]
-  API --> Service[Services and access rules]
-  Service --> Mapper[MyBatis mappers]
+  Browser[React 19 & Vite 双语 UI] --> API[Spring Boot REST Controllers]
+  API --> Service[Services & Access Rules]
+  Service --> Agent[Autonomous Knowledge Curation Agent]
+  Agent --> Tools[内部检索 / 外部权威交叉核验 / 冲突去重 / 可信度门禁 / Critic]
+  Service --> Mapper[MyBatis Mappers]
   Mapper --> DB[(PostgreSQL)]
-  Service --> Redis[(Redis token and short-lived state)]
-  Service --> Search[Internal full-text and lexical retrieval]
-  Search --> Web[Optional trusted-web evidence]
-  Web --> LLM[Optional grounded OpenAI synthesis]
-  Service --> Ticket[Ticket workflow]
+  Service --> Redis[(Redis 会话与状态)]
+  Service --> LLM[OpenAI Responses API]
 ```
 
-The answer path searches internal sources before optional external evidence and LLM synthesis. Vector embeddings and vector reranking are not implemented.
+## 快速启动
 
-## Installation and Quick Start
+前置依赖：JDK 17、Docker Desktop、Node.js & npm。
 
-Prerequisites: JDK 17, Docker Desktop/Engine, Node.js and npm. Docker Compose provides the local PostgreSQL and Redis services. Create `.env` from `.env.example`, set a private JWT secret, and add OAuth/provider credentials only when using those integrations. Never commit `.env` or provider secrets.
+1. 准备环境变量并启动 PostgreSQL 与 Redis：
 
 ```powershell
 copy .env.example .env
 docker compose up -d
 ```
 
-Initialize a new database by applying the SQL scripts in `ai-support-server/src/main/resources/db/manual` in numeric order. For an existing database, apply only migrations that have not already run; do not replay scripts blindly. Product knowledge samples are under `ai-support-server/src/main/resources/knowledge-seed/cloudops`.
+2. 初始化数据库（新库按序执行 `ai-support-server/src/main/resources/db/manual` 中的 2 个幂等脚本；存量库仅执行增量脚本 `025_add_autonomous_agent_curation_fields.sql`）：
+   - `001_init_schema.sql`
+   - `025_add_autonomous_agent_curation_fields.sql`
 
-Start the backend from `ai-support-server` after configuring `.env`:
+3. 启动后端服务：
 
 ```powershell
 cd ai-support-server
 .\mvnw.cmd spring-boot:run
 ```
 
-In a separate terminal, start the frontend:
+4. 启动前端开发服务：
 
 ```powershell
 cd ai-support-web
@@ -67,33 +64,7 @@ npm ci
 npm run dev
 ```
 
-OAuth, provider-backed LLM answers and external-web retrieval require their corresponding local credentials and services. Frontend build verification: `npm run build` from `ai-support-web`.
+## 构建验证
 
-## Technical Challenges and Solutions
-
-- Enforced authenticated/role-aware access through Spring Security and JWT while retaining OAuth sign-in options.
-- Split business logic into controller/service/mapper layers with PostgreSQL persistence and Redis-backed token state.
-- Kept answer generation evidence-first and traceable; unresolved requests can enter the ticket workflow.
-- Used lexical/full-text coverage rather than claiming vector semantic retrieval.
-
-## Build Verification
-
-Package the backend from `ai-support-server`:
-
-```powershell
-.\mvnw.cmd -DskipTests package
-```
-
-Build the frontend from `ai-support-web` with `npm ci` followed by `npm run build`. Provider integrations require local credentials and have not been represented as production-verified here.
-
-## Current Limitations
-
-- No vector embeddings or reranker; lexical retrieval may miss semantically related wording.
-- Provider-backed flows require secrets and were not verified end to end. SQL scripts are present, but this audit did not establish a fresh production migration/bootstrap path.
-- The screenshot gallery covers the frontend in an isolated preview. Provider integration and database behavior require their own configured environment.
-
-## Roadmap
-
-- Document one clean database bootstrap path and the exact environment variables.
-- Add browser-level workflow verification for sign-in, knowledge search, answer citations and ticket escalation.
-- Revisit retrieval evaluation and describe measured behavior only when a reproducible evaluation set exists.
+- 后端打包：`cd ai-support-server && .\mvnw.cmd -DskipTests package`
+- 前端构建：`cd ai-support-web && npm ci && npm run build`

@@ -6,7 +6,6 @@ import java.time.LocalDateTime;
 
 @Data
 public class KnowledgeDocumentVO {
-
     private Long id;
     private String originalFilename;
     private String contentType;

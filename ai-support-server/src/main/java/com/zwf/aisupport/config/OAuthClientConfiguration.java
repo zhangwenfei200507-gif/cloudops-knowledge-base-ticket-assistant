@@ -14,7 +14,6 @@ import java.util.Map;
 @Configuration
 @EnableConfigurationProperties(OAuthProperties.class)
 public class OAuthClientConfiguration {
-
     @Bean
     ClientRegistrationRepository clientRegistrationRepository(OAuthProperties properties) {
         Map<String, ClientRegistration> registrations = new HashMap<>();

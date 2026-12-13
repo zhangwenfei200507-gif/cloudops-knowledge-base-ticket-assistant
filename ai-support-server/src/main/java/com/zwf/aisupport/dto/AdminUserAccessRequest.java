@@ -9,7 +9,6 @@ import lombok.Data;
 
 @Data
 public class AdminUserAccessRequest {
-
     @NotBlank(message = "Role is required")
     @Pattern(regexp = "(?i)ADMIN|USER", message = "Role must be ADMIN or USER")
     private String role;

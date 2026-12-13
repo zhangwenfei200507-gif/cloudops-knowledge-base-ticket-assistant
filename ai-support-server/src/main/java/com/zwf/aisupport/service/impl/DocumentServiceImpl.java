@@ -13,7 +13,6 @@ import com.zwf.aisupport.mapper.DocumentChunkMapper;
 import com.zwf.aisupport.mapper.DocumentKnowledgeCandidateMapper;
 import com.zwf.aisupport.mapper.KnowledgeDocumentMapper;
 import com.zwf.aisupport.service.DocumentService;
-import com.zwf.aisupport.vo.DocumentCategoryStatsVO;
 import com.zwf.aisupport.vo.DocumentChunkAdminVO;
 import com.zwf.aisupport.vo.DocumentChunkVO;
 import com.zwf.aisupport.vo.DocumentSearchResultVO;
@@ -29,7 +28,6 @@ import java.util.List;
 
 @Service
 public class DocumentServiceImpl implements DocumentService {
-
     private static final long MAX_FILE_SIZE = 10 * 1024 * 1024;
     private static final int MAX_LEARNING_CANDIDATES_PER_DOCUMENT = 3;
 
@@ -229,12 +227,6 @@ public class DocumentServiceImpl implements DocumentService {
         }
 
         knowledgeDocumentMapper.archive(documentId);
-    }
-
-    @Override
-    public List<DocumentCategoryStatsVO> getCategoryStats() {
-        CurrentUserUtil.requireAdmin("Only administrators can access document category stats");
-        return knowledgeDocumentMapper.countActiveDocumentsByCategory();
     }
 
     private void createLearningCandidates(KnowledgeDocument document, List<DocumentChunk> chunks, Long currentUserId) {

@@ -17,7 +17,6 @@ import java.util.Map;
 
 @Service
 public class GitHubOAuth2UserService implements OAuth2UserService<OAuth2UserRequest, OAuth2User> {
-
     private static final ParameterizedTypeReference<List<Map<String, Object>>> EMAIL_LIST =
             new ParameterizedTypeReference<>() { };
 

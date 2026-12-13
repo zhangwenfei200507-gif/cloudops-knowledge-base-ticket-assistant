@@ -3,14 +3,12 @@ package com.zwf.aisupport.service;
 import com.zwf.aisupport.dto.KnowledgeArticleCreateDTO;
 import com.zwf.aisupport.dto.KnowledgeArticleUpdateDTO;
 import com.zwf.aisupport.vo.KnowledgeArticleVO;
-import com.zwf.aisupport.vo.KnowledgeCategoryStatsVO;
 import com.zwf.aisupport.vo.PageVO;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
 public interface KnowledgeArticleService {
-
     void create(KnowledgeArticleCreateDTO knowledgeArticleCreateDTO);
 
     KnowledgeArticleVO upload(MultipartFile file, String category, String title);
@@ -24,6 +22,4 @@ public interface KnowledgeArticleService {
     KnowledgeArticleVO update(Long id, KnowledgeArticleUpdateDTO updateDTO);
 
     void archive(Long id);
-
-    List<KnowledgeCategoryStatsVO> getCategoryStats();
 }

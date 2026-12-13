@@ -4,7 +4,6 @@ import lombok.Data;
 
 @Data
 public class DocumentCategoryStatsVO {
-
     private String category;
     private Long documentCount;
 }

@@ -4,7 +4,7 @@ import lombok.Data;
 
 @Data
 public class AiAnswerVO {
-
+    private Long questionLogId;
     private String answer;
 
     /** Distinguishes a local grounded template from a successful model synthesis. */

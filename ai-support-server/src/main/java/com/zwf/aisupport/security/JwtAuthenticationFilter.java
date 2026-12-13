@@ -23,7 +23,6 @@ import java.util.Set;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
-
     private final JwtUtil jwtUtil;
     private final StringRedisTemplate stringRedisTemplate;
     private final UserMapper userMapper;

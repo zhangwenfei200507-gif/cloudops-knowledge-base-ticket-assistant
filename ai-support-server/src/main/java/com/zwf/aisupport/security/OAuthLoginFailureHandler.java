@@ -15,7 +15,6 @@ import java.io.IOException;
 
 @Component
 public class OAuthLoginFailureHandler implements AuthenticationFailureHandler {
-
     private static final Logger log = LoggerFactory.getLogger(OAuthLoginFailureHandler.class);
 
     private final OAuthProperties properties;

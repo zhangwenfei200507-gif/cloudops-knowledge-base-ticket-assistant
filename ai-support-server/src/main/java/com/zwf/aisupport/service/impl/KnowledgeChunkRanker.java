@@ -16,7 +16,6 @@ import java.util.Map;
  */
 @Component
 public class KnowledgeChunkRanker {
-
     private final KnowledgeCoverageEvaluator coverageEvaluator;
 
     public KnowledgeChunkRanker(KnowledgeCoverageEvaluator coverageEvaluator) {

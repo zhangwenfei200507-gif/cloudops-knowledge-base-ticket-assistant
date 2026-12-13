@@ -18,7 +18,6 @@ import java.util.regex.Pattern;
 
 @Component
 public class KnowledgeArticleChunkManager {
-
     private static final Logger log = LoggerFactory.getLogger(KnowledgeArticleChunkManager.class);
 
     private static final Pattern SECTION_HEADING_PATTERN = Pattern.compile("(?m)^##\\s+(.+?)\\s*$");
@@ -188,7 +187,7 @@ public class KnowledgeArticleChunkManager {
         if (value == null || value.isBlank()) {
             return;
         }
-        for (String term : TextUtil.safeLower(value).split("[^a-z0-9+#./_-]+")) {
+        for (String term : TextUtil.extractBilingualTerms(value, 24)) {
             if (tags.size() >= 18) {
                 return;
             }
@@ -205,9 +204,13 @@ public class KnowledgeArticleChunkManager {
     }
 
     private boolean isUsefulTag(String term) {
-        return term != null
-                && term.length() >= 3
-                && !STOP_WORDS.contains(term)
+        if (term == null || term.isBlank() || STOP_WORDS.contains(term)) {
+            return false;
+        }
+        if (Character.UnicodeScript.of(term.charAt(0)) == Character.UnicodeScript.HAN) {
+            return term.length() >= 2;
+        }
+        return term.length() >= 3
                 && (term.matches(".*[0-9+#./_-].*") || term.length() >= 5);
     }
 

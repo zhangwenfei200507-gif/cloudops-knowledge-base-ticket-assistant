@@ -13,7 +13,6 @@ import java.util.List;
 
 @Mapper
 public interface UserMapper {
-
     @Select("""
             select * from users
             where email is not null

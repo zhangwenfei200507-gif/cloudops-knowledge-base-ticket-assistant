@@ -16,7 +16,6 @@ import com.zwf.aisupport.mapper.TicketMapper;
 import com.zwf.aisupport.mapper.WebEvidenceMapper;
 import com.zwf.aisupport.service.AdminDashboardService;
 import com.zwf.aisupport.service.LlmGatewayService;
-import com.zwf.aisupport.vo.AdminDashboardOverviewVO;
 import com.zwf.aisupport.vo.AdminOperationsCenterVO;
 import com.zwf.aisupport.vo.DocumentCategoryStatsVO;
 import com.zwf.aisupport.vo.KnowledgeCategoryStatsVO;
@@ -39,7 +38,6 @@ import java.util.stream.Collectors;
 
 @Service
 public class AdminDashboardServiceImpl implements AdminDashboardService {
-
     private static final List<String> CORE_CATEGORIES = List.of(
             "Auth / JWT",
             "Redis Cache",
@@ -121,25 +119,6 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
     }
 
     @Override
-    public AdminDashboardOverviewVO getOverview() {
-        CurrentUserUtil.requireAdmin("Only administrators can access dashboard overview");
-
-        AdminDashboardOverviewVO overviewVO = new AdminDashboardOverviewVO();
-        overviewVO.setTotalTickets(ticketMapper.countAll());
-        overviewVO.setOpenTickets(ticketMapper.countOpenTickets());
-        overviewVO.setResolvedTickets(ticketMapper.countResolvedTickets());
-        overviewVO.setKnowledgeArticles(knowledgeArticleMapper.countPublishedArticles());
-        overviewVO.setDocuments(knowledgeDocumentMapper.countActiveDocuments());
-        overviewVO.setDocumentAnswers(aiQuestionLogMapper.countAnsweredByDocument());
-        overviewVO.setArticleAnswers(aiQuestionLogMapper.countAnsweredByArticle());
-        overviewVO.setAiQuestions(aiQuestionLogMapper.countAll());
-        overviewVO.setAiCreatedTickets(aiQuestionLogMapper.countCreatedTickets());
-        overviewVO.setKnowledgeGaps(aiQuestionLogMapper.countKnowledgeGaps());
-
-        return overviewVO;
-    }
-
-    @Override
     public AdminOperationsCenterVO getOperationsCenter() {
         ensureAdmin();
 
@@ -153,19 +132,15 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
 
         AdminOperationsCenterVO vo = new AdminOperationsCenterVO();
         vo.setTitle("CloudOps AI Knowledge Operations Center");
-        vo.setSubtitle("Operate knowledge. Improve answers. Deliver reliable support.");
         vo.setEnvironment(buildEnvironmentStatus());
         vo.setServiceHealth(buildServiceHealth(articles, documents));
         vo.setMetrics(buildMetrics(logs, articles, documents, tickets, articleStats, documentStats));
         vo.setKnowledgeCore(buildKnowledgeCore(articleStats, documentStats));
-        vo.setIngestionPipeline(buildIngestionPipeline(documents));
         vo.setExternalEvidence(buildExternalEvidence(knowledgeGaps, logs));
         vo.setReasoningLayer(buildReasoningLayer(logs));
         vo.setKnowledgeGapLoop(buildKnowledgeGapLoop(knowledgeGaps));
         vo.setTicketEscalation(buildTicketEscalation(tickets));
-        vo.setAnswerAnalytics(buildAnswerAnalytics(logs));
         vo.setModelSearchControls(buildModelSearchControls());
-        vo.setAdminTip("Review high priority knowledge gaps and convert valuable web evidence into internal articles to improve answer quality.");
         return vo;
     }
 
@@ -294,45 +269,6 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
         return core;
     }
 
-    private AdminOperationsCenterVO.IngestionPipelineVO buildIngestionPipeline(List<KnowledgeDocument> documents) {
-        List<AdminOperationsCenterVO.PipelineStepVO> steps = List.of(
-                pipelineStep("Upload", "COMPLETED"),
-                pipelineStep("Parse", "COMPLETED"),
-                pipelineStep("Chunk", "COMPLETED"),
-                pipelineStep("Index", "COMPLETED"),
-                pipelineStep("Embed", "COMPLETED"),
-                pipelineStep("Ready", documents.isEmpty() ? "WAITING" : "COMPLETED")
-        );
-
-        List<AdminOperationsCenterVO.IngestionJobVO> jobs = documents.stream()
-                .sorted(Comparator.comparing(KnowledgeDocument::getCreatedTime, Comparator.nullsLast(Comparator.reverseOrder())))
-                .limit(5)
-                .map(document -> {
-                    long chunks = documentChunkMapper.findByDocumentId(document.getId()).size();
-                    AdminOperationsCenterVO.IngestionJobVO job = new AdminOperationsCenterVO.IngestionJobVO();
-                    job.setDocument(document.getOriginalFilename());
-                    job.setType(resolveDocumentType(document.getOriginalFilename(), document.getContentType()));
-                    job.setStatus("ACTIVE".equals(document.getStatus()) ? "Completed" : document.getStatus());
-                    job.setChunks(chunks);
-                    job.setEmbeddings(chunks);
-                    job.setTimeAgo(timeAgo(document.getCreatedTime()));
-                    return job;
-                })
-                .toList();
-
-        AdminOperationsCenterVO.IngestionPipelineVO pipeline = new AdminOperationsCenterVO.IngestionPipelineVO();
-        pipeline.setSteps(steps);
-        pipeline.setRecentJobs(jobs);
-        return pipeline;
-    }
-
-    private AdminOperationsCenterVO.PipelineStepVO pipelineStep(String name, String status) {
-        AdminOperationsCenterVO.PipelineStepVO step = new AdminOperationsCenterVO.PipelineStepVO();
-        step.setName(name);
-        step.setStatus(status);
-        return step;
-    }
-
     private AdminOperationsCenterVO.ExternalEvidenceVO buildExternalEvidence(List<AiQuestionLog> knowledgeGaps,
                                                                               List<AiQuestionLog> logs) {
         List<WebEvidence> pendingEvidence = webEvidenceMapper.findPendingReview();
@@ -453,38 +389,6 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
         return escalation;
     }
 
-    private AdminOperationsCenterVO.AnswerAnalyticsVO buildAnswerAnalytics(List<AiQuestionLog> logs) {
-        long useful = logs.stream().filter(log -> "USEFUL".equals(log.getFeedback())).count();
-        long notUseful = logs.stream().filter(log -> "NOT_USEFUL".equals(log.getFeedback())).count();
-        long pending = logs.stream().filter(log -> log.getFeedback() == null).count();
-        long feedbackTotal = useful + notUseful + pending;
-
-        Map<String, Long> categoryQuestionCounts = logs.stream()
-                .map(log -> KnowledgeCategoryResolver.infer(log.getQuestion()))
-                .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
-
-        List<AdminOperationsCenterVO.CategoryQuestionVO> topCategories = categoryQuestionCounts.entrySet().stream()
-                .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
-                .limit(5)
-                .map(entry -> {
-                    AdminOperationsCenterVO.CategoryQuestionVO category = new AdminOperationsCenterVO.CategoryQuestionVO();
-                    category.setCategory(entry.getKey());
-                    category.setQuestionCount(entry.getValue());
-                    category.setPercent(percent(entry.getValue(), logs.size()));
-                    return category;
-                })
-                .toList();
-
-        AdminOperationsCenterVO.AnswerAnalyticsVO analytics = new AdminOperationsCenterVO.AnswerAnalyticsVO();
-        analytics.setUsefulnessPercent(percent(useful, feedbackTotal));
-        analytics.setUsefulCount(useful);
-        analytics.setPartiallyUsefulCount(pending);
-        analytics.setNotUsefulCount(notUseful);
-        analytics.setCoverageTrend(bigPercent(internalAnswerCount(logs), logs.size()));
-        analytics.setTopCategoriesByQuestions(topCategories);
-        return analytics;
-    }
-
     private AdminOperationsCenterVO.ModelSearchControlsVO buildModelSearchControls() {
         AdminOperationsCenterVO.ModelProfileVO modelProfile = new AdminOperationsCenterVO.ModelProfileVO();
         modelProfile.setPrimaryModel(llmGatewayService.isConfigured() ? "OpenAI Responses API" : "Not configured");
@@ -594,16 +498,6 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
             case "MEDIUM", "P2" -> "4h";
             default -> "8h";
         };
-    }
-
-    private String resolveDocumentType(String filename, String contentType) {
-        if (filename != null && filename.contains(".")) {
-            return filename.substring(filename.lastIndexOf('.') + 1).toUpperCase(Locale.ROOT);
-        }
-        if (contentType == null || contentType.isBlank()) {
-            return "TEXT";
-        }
-        return contentType.toUpperCase(Locale.ROOT);
     }
 
     private boolean isWithinDays(LocalDateTime dateTime, int days) {

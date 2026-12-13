@@ -7,20 +7,12 @@ import java.util.List;
 
 @Mapper
 public interface TicketMapper {
-
     @Insert("""
         insert into tickets (title, description, status, priority, created_by, assigned_to)
         values (#{title}, #{description}, #{status}, #{priority}, #{createdBy}, #{assignedTo})
         """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     void insert(Ticket ticket);
-
-    @Select("""
-            select * from tickets
-            where created_by = #{createdBy}
-            order by created_time desc
-            """)
-    List<Ticket> findByCreatedBy(Long createdBy);
 
     @Select("select * from tickets where id = #{id}")
     Ticket findById(Long id);
@@ -79,13 +71,6 @@ public interface TicketMapper {
         """)
     void assignTicket(@Param("id") Long id, @Param("assignedTo") Long assignedTo);
 
-    @Select("""
-        select * from tickets
-        where assigned_to = #{assignedTo}
-        order by updated_time desc
-        """)
-    List<Ticket> findByAssignedTo(Long assignedTo);
-
     @Update("""
         update tickets
         set status = 'RESOLVED',
@@ -104,10 +89,4 @@ public interface TicketMapper {
 
     @Select("select count(*) from tickets")
     Long countAll();
-
-    @Select("select count(*) from tickets where status in ('OPEN', 'IN_PROGRESS')")
-    Long countOpenTickets();
-
-    @Select("select count(*) from tickets where status in ('RESOLVED', 'CLOSED')")
-    Long countResolvedTickets();
 }

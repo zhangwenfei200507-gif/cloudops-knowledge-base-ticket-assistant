@@ -8,7 +8,6 @@ import java.util.List;
 
 @Mapper
 public interface DocumentKnowledgeCandidateMapper {
-
     @Insert("""
         insert into document_knowledge_candidates (
             document_id,

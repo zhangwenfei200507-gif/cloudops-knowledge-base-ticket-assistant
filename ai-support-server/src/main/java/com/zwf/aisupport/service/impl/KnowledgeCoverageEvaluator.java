@@ -13,7 +13,6 @@ import java.util.regex.Pattern;
 
 @Component
 public class KnowledgeCoverageEvaluator {
-
     private static final Pattern WORD_SPLIT_PATTERN = Pattern.compile("[^a-z0-9+#./_-]+");
     private static final Set<String> STOP_WORDS = Set.of(
             "a", "an", "the", "and", "or", "in", "on", "at", "to", "for", "from", "with", "of", "by"

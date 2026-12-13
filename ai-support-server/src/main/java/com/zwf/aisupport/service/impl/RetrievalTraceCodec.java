@@ -10,7 +10,6 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class RetrievalTraceCodec {
-
     private static final Logger log = LoggerFactory.getLogger(RetrievalTraceCodec.class);
 
     private final ObjectMapper objectMapper;

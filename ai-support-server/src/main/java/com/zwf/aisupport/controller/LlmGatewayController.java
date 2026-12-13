@@ -11,7 +11,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/admin/ai/llm")
 public class LlmGatewayController {
-
     private final LlmGatewayService llmGatewayService;
 
     public LlmGatewayController(LlmGatewayService llmGatewayService) {

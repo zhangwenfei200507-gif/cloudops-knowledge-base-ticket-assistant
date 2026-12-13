@@ -5,7 +5,6 @@ import lombok.Data;
 
 @Data
 public class TicketStatusUpdateDTO {
-
     @NotBlank(message = "Status cannot be blank")
     private String status;
 }

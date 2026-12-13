@@ -9,7 +9,6 @@ import java.util.Locale;
 @Data
 @ConfigurationProperties(prefix = "app.oauth")
 public class OAuthProperties {
-
     private String frontendCallbackUrl = "http://localhost:5173/auth/callback";
     private String backendBaseUrl = "http://127.0.0.1:8090";
     private long exchangeCodeTtlSeconds = 60;

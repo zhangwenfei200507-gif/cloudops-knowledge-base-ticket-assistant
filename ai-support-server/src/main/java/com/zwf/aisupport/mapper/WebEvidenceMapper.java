@@ -7,7 +7,6 @@ import java.util.List;
 
 @Mapper
 public interface WebEvidenceMapper {
-
     @Insert("""
         insert into web_evidence (
             question,

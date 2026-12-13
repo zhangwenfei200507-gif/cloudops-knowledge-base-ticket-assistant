@@ -7,7 +7,6 @@ import java.time.LocalDateTime;
 
 @Data
 public class DocumentKnowledgeCandidate {
-
     private Long id;
     private Long documentId;
     private Long chunkId;

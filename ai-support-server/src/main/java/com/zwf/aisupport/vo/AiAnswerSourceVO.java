@@ -4,7 +4,6 @@ import lombok.Data;
 
 @Data
 public class AiAnswerSourceVO {
-
     private String sourceType;
     private Double sourceScore;
 

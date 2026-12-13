@@ -4,7 +4,6 @@ import lombok.Data;
 
 @Data
 public class DocumentSearchResultVO {
-
     private Long chunkId;
     private Long documentId;
     private String originalFilename;

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Activity, ArrowRight, BookOpen, CloudCog, Github, LifeBuoy, LockKeyhole, RefreshCw, Search, Ticket } from 'lucide-react';
+import { LanguageSwitch, useI18n } from './i18n/LanguageContext';
 
 export function CloudOpsMark() {
   return <span className="cloudopsMark" aria-hidden="true"><CloudCog size={24} strokeWidth={1.8} /></span>;
@@ -17,6 +18,7 @@ const authSteps = [
 ];
 
 export default function SignIn({ providers, apiState, loadingProvider, notice, onSignIn, onRetry }) {
+  const { t } = useI18n();
   const checking = providers.loading || apiState === 'checking';
   const unavailable = apiState === 'down' || providers.error;
   const anyProvider = providers.github || providers.google;
@@ -34,7 +36,7 @@ export default function SignIn({ providers, apiState, loadingProvider, notice, o
       <section className="authIdentity" aria-labelledby="auth-identity-title">
         <div className="authWordmark"><CloudOpsMark /><strong>CloudOps</strong></div>
         <div className="authIdentityBody">
-          <h1 id="auth-identity-title">Cloud operations<br />support workspace.</h1>
+          <h1 id="auth-identity-title">{t('云运维', 'Cloud operations')}<br />{t('智能支持工作台。', 'support workspace.')}</h1>
           <p>Investigate with your team's knowledge and move unresolved issues into the support queue.</p>
           <ol className="authSteps">
             {authSteps.map(({ icon: Icon, title, description }) => (
@@ -48,6 +50,7 @@ export default function SignIn({ providers, apiState, loadingProvider, notice, o
         <div className="authIdentityFooter"><LockKeyhole size={15} aria-hidden="true" /> Private workspace access</div>
       </section>
       <section className="authAccess" aria-labelledby="auth-access-title">
+        <div className="authLangSwitch"><LanguageSwitch /></div>
         <div className="authAccessBody">
           <div className="authAccessIcon"><LockKeyhole size={24} aria-hidden="true" /></div>
           <h2 id="auth-access-title">Sign in to CloudOps</h2>

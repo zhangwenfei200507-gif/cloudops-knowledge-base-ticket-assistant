@@ -10,12 +10,9 @@ import com.zwf.aisupport.vo.TicketVO;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-
 @RestController
 @RequestMapping("/api/tickets")
 public class TicketController {
-
     private final TicketService ticketService;
 
     public TicketController(TicketService ticketService) {
@@ -27,6 +24,7 @@ public class TicketController {
         ticketService.create(ticketCreateDTO);
         return Result.success();
     }
+
     @GetMapping
     public Result<PageVO<TicketVO>> listAllTickets(@RequestParam(required = false) String keyword,
                                                    @RequestParam(required = false) String status,
@@ -35,38 +33,32 @@ public class TicketController {
                                                    @RequestParam(required = false) Integer size) {
         return Result.success(ticketService.listAllTickets(keyword, status, priority, page, size));
     }
-    @GetMapping("/assigned-to-me")
-    public Result<List<TicketVO>> listAssignedToMe() {
-        List<TicketVO> tickets = ticketService.listAssignedToMe();
-        return Result.success(tickets);
-    }
-    @GetMapping("/my")
-    public Result<List<TicketVO>> listMyTickets() {
-        List<TicketVO> tickets = ticketService.listMyTickets();
-        return Result.success(tickets);
-    }
+
     @GetMapping("/{id}")
     public Result<TicketVO> getDetail(@PathVariable Long id) {
-        TicketVO ticket = ticketService.getDetail(id);
-        return Result.success(ticket);
+        return Result.success(ticketService.getDetail(id));
     }
+
     @PatchMapping("/{id}/status")
     public Result<Void> updateStatus(@PathVariable Long id,
                                      @Valid @RequestBody TicketStatusUpdateDTO ticketStatusUpdateDTO) {
         ticketService.updateStatus(id, ticketStatusUpdateDTO);
         return Result.success();
     }
+
     @PatchMapping("/{id}/resolve")
     public Result<Void> resolveTicket(@PathVariable Long id) {
         ticketService.resolveTicket(id);
         return Result.success();
     }
+
     @PatchMapping("/{id}/assign")
     public Result<Void> assignTicket(@PathVariable Long id,
                                      @Valid @RequestBody TicketAssignDTO ticketAssignDTO) {
         ticketService.assignTicket(id, ticketAssignDTO);
         return Result.success();
     }
+
     @PatchMapping("/{id}/close")
     public Result<Void> closeTicket(@PathVariable Long id) {
         ticketService.closeTicket(id);

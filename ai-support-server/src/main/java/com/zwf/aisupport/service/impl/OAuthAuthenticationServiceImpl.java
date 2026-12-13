@@ -29,7 +29,6 @@ import java.util.Set;
 
 @Service
 public class OAuthAuthenticationServiceImpl implements OAuthAuthenticationService {
-
     private static final Set<String> PROVIDERS = Set.of("google", "github");
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 

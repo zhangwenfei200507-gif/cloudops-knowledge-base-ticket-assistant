@@ -6,7 +6,6 @@ import java.time.LocalDateTime;
 
 @Data
 public class KnowledgeArticleVO {
-
     private Long id;
     private String title;
     private String content;

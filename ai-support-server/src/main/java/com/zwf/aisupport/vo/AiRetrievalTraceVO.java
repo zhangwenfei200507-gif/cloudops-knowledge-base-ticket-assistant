@@ -6,7 +6,6 @@ import java.util.List;
 
 @Data
 public class AiRetrievalTraceVO {
-
     private boolean internalAttempted;
     private boolean internalSufficient;
     private boolean webAttempted;

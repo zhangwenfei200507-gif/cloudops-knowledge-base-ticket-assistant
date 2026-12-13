@@ -6,7 +6,6 @@ import lombok.Data;
 
 @Data
 public class KnowledgeArticleCreateDTO {
-
     @NotBlank(message = "Title cannot be blank")
     @Size(max = 150, message = "Title cannot exceed 150 characters")
     private String title;

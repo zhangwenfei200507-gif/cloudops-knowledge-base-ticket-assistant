@@ -4,7 +4,6 @@ import com.zwf.aisupport.entity.KnowledgeArticle;
 import com.zwf.aisupport.vo.KnowledgeArticleVO;
 
 public final class KnowledgeArticleVoMapper {
-
     private KnowledgeArticleVoMapper() {
     }
 

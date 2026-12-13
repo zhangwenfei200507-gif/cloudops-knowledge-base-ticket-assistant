@@ -18,7 +18,6 @@ import java.util.Set;
 
 @Component
 public class KnowledgePackReorganizer {
-
     private static final int TARGET_SCORE_THRESHOLD = 7;
 
     private final KnowledgeArticleMapper knowledgeArticleMapper;
@@ -76,6 +75,96 @@ public class KnowledgePackReorganizer {
         article.setContent(buildKnowledgePackContent(null, title, category, content, sourceLabel));
         knowledgeArticleMapper.update(article);
         return reload(article);
+    }
+
+    /**
+     * 写入已通过自主整理 Agent 语义融合与自检反思的高可信 Knowledge Pack 内容，
+     * 保留完整章节结构与代码块，同时强制校验同域约束与过程产物清洗。
+     */
+    public KnowledgeArticle applyCuratedKnowledgePack(Long targetArticleId,
+                                                      String title,
+                                                      String category,
+                                                      String curatedContent,
+                                                      Long currentUserId) {
+        validateKnowledge(curatedContent);
+        String resolvedCategory = safeCategory(category);
+        String sanitized = normalizeCuratedMarkdown(title, resolvedCategory, curatedContent);
+        if (targetArticleId != null) {
+            KnowledgeArticle existing = knowledgeArticleMapper.findById(targetArticleId);
+            if (existing == null || !"PUBLISHED".equals(existing.getStatus())) {
+                throw new BusinessException("Knowledge Pack is no longer available");
+            }
+            ensureSameDomain(existing, resolvedCategory);
+            existing.setTitle(cleanTitle(existing.getTitle(), resolvedCategory));
+            existing.setCategory(existing.getCategory() == null || existing.getCategory().isBlank()
+                    ? resolvedCategory
+                    : existing.getCategory());
+            existing.setContent(sanitized);
+            knowledgeArticleMapper.update(existing);
+            return reload(existing);
+        }
+
+        KnowledgeArticle created = new KnowledgeArticle();
+        created.setTitle(cleanTitle(title, resolvedCategory));
+        created.setCategory(resolvedCategory);
+        created.setContent(sanitized);
+        created.setCreatedBy(currentUserId);
+        created.setStatus("PUBLISHED");
+        knowledgeArticleMapper.insert(created);
+        return created;
+    }
+
+    /**
+     * 从审计快照恢复文章原始内容，用于自主入库异常时的一键安全回滚。
+     */
+    public KnowledgeArticle restoreArticleSnapshot(Long articleId, String previousTitle, String previousContent) {
+        KnowledgeArticle existing = knowledgeArticleMapper.findById(articleId);
+        if (existing == null) {
+            throw new BusinessException("Knowledge article not found");
+        }
+        validateKnowledge(previousContent);
+        if (previousTitle != null && !previousTitle.isBlank()) {
+            existing.setTitle(previousTitle.trim());
+        }
+        existing.setContent(previousContent);
+        knowledgeArticleMapper.update(existing);
+        return reload(existing);
+    }
+
+    /**
+     * 预生成确定性双语知识包合并结果，便于 Agent 在真正落库前执行 Critic 质检与快照对比。
+     */
+    public String previewReorganizedContent(KnowledgeArticle existingArticle,
+                                            String incomingTitle,
+                                            String category,
+                                            String incomingContent,
+                                            String sourceLabel) {
+        validateKnowledge(incomingContent);
+        if (existingArticle != null) {
+            ensureSameDomain(existingArticle, category);
+        }
+        return buildKnowledgePackContent(existingArticle, incomingTitle, category, incomingContent, sourceLabel);
+    }
+
+    /**
+     * 提取用于重复度、冲突与内容保留率校验的标准化知识点列表（中英文兼容）。
+     */
+    public List<String> extractNormalizedKnowledgePoints(String content) {
+        return collectKnowledgePoints(content);
+    }
+
+    private String normalizeCuratedMarkdown(String title, String category, String curatedContent) {
+        String cleaned = removeProcessArtifacts(curatedContent == null ? "" : curatedContent).trim();
+        String expectedTitle = cleanTitle(title, category);
+        if (!cleaned.startsWith("# ")) {
+            cleaned = "# " + expectedTitle + "\n\nCategory: " + category + "\n\n" + cleaned;
+        } else if (!cleaned.toLowerCase(Locale.ROOT).contains("\ncategory:")) {
+            int firstNewline = cleaned.indexOf('\n');
+            if (firstNewline > 0) {
+                cleaned = cleaned.substring(0, firstNewline) + "\n\nCategory: " + category + cleaned.substring(firstNewline);
+            }
+        }
+        return cleaned.replaceAll("\\n{3,}", "\n\n").trim();
     }
 
     private KnowledgeArticle reorganizeExisting(KnowledgeArticle article,
@@ -185,13 +274,13 @@ public class KnowledgePackReorganizer {
 
         for (String point : points) {
             String normalized = point.toLowerCase(Locale.ROOT);
-            if (TextUtil.containsAny(normalized, "configure", "configuration", "setting", "property", "environment", "yaml", "port", "timeout", "token", "secret")) {
+            if (TextUtil.containsAny(normalized, "configure", "configuration", "setting", "property", "environment", "yaml", "port", "timeout", "token", "secret", "配置", "参数", "环境变量", "超时", "端口", "密钥")) {
                 configuration.add(point);
-            } else if (TextUtil.containsAny(normalized, "workflow", "step", "process", "pipeline", "flow", "before", "after")) {
+            } else if (TextUtil.containsAny(normalized, "workflow", "step", "process", "pipeline", "flow", "before", "after", "流程", "步骤", "流水线", "顺序")) {
                 workflow.add(point);
-            } else if (TextUtil.containsAny(normalized, "error", "fail", "failure", "down", "timeout", "check", "verify", "diagnose", "log", "metric", "alert", "issue")) {
+            } else if (TextUtil.containsAny(normalized, "error", "fail", "failure", "down", "timeout", "check", "verify", "diagnose", "log", "metric", "alert", "issue", "错误", "报错", "失败", "故障", "排查", "检查", "日志", "告警", "超时", "异常", "死锁")) {
                 troubleshooting.add(point);
-            } else if (TextUtil.containsAny(normalized, "should", "must", "avoid", "recommend", "best practice", "prevent", "keep", "ensure")) {
+            } else if (TextUtil.containsAny(normalized, "should", "must", "avoid", "recommend", "best practice", "prevent", "keep", "ensure", "建议", "避免", "最佳实践", "应当", "确保", "防止")) {
                 bestPractices.add(point);
             } else {
                 core.add(point);
@@ -215,10 +304,11 @@ public class KnowledgePackReorganizer {
                 continue;
             }
             String normalized = removeArticleMetadata(content);
-            for (String raw : normalized.split("\\R+|(?<=[.!?])\\s+")) {
+            for (String raw : normalized.split("\\R+|(?<=[.!?。！？])\\s*")) {
                 String point = normalizePoint(raw);
-                if (isDurableKnowledgePoint(point)) {
-                    points.putIfAbsent(signature(point), point);
+                String pointSignature = signature(point);
+                if (!pointSignature.isBlank() && isDurableKnowledgePoint(point)) {
+                    points.putIfAbsent(pointSignature, point);
                 }
             }
         }
@@ -273,7 +363,8 @@ public class KnowledgePackReorganizer {
 
     private boolean isDurableKnowledgePoint(String point) {
         String normalized = point.toLowerCase(Locale.ROOT);
-        return point.length() >= 24
+        int minLength = containsChinese(point) ? 10 : 24;
+        return point.length() >= minLength
                 && !looksLikePackTitleOrTemplate(point)
                 && !normalized.startsWith("overview")
                 && !normalized.startsWith("core concepts")
@@ -358,22 +449,23 @@ public class KnowledgePackReorganizer {
     }
 
     private List<String> extractTerms(String text) {
-        String normalized = TextUtil.normalizeSearchText(text);
-        List<String> terms = new ArrayList<>();
-        for (String term : normalized.split("[^a-z0-9+#./-]+")) {
-            if (term.length() >= 4 && !terms.contains(term)) {
-                terms.add(term);
-            }
-            if (terms.size() >= 14) {
-                break;
-            }
-        }
-        return terms;
+        return new ArrayList<>(TextUtil.extractBilingualTerms(text, 18));
     }
 
     private String signature(String point) {
-        String signature = TextUtil.normalizeSearchText(point).replaceAll("[^a-z0-9]+", "");
-        return signature.length() <= 120 ? signature : signature.substring(0, 120);
+        return TextUtil.unicodeSignature(point, 120);
+    }
+
+    private boolean containsChinese(String value) {
+        if (value == null) {
+            return false;
+        }
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.UnicodeScript.of(value.charAt(i)) == Character.UnicodeScript.HAN) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private String cleanTitle(String title, String category) {

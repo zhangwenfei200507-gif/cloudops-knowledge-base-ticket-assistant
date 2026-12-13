@@ -8,7 +8,6 @@ import java.util.List;
 
 @Component
 public class KnowledgeExtractionStage {
-
     public List<String> extractOperationalPoints(String content) {
         List<String> points = new ArrayList<>();
         for (String rawSentence : content.split("(?<=[.!?])\\s+|\\R+")) {

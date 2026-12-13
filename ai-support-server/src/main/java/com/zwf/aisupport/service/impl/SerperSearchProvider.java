@@ -21,7 +21,6 @@ import java.util.Map;
 
 @Component
 public class SerperSearchProvider implements WebSearchProvider {
-
     private static final Logger log = LoggerFactory.getLogger(SerperSearchProvider.class);
     private static final int MAX_RESPONSE_BYTES = 1_000_000;
 

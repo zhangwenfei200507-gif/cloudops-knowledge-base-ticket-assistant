@@ -19,7 +19,6 @@ import java.util.Set;
 
 @Service
 public class TicketServiceImpl implements TicketService {
-
     private final TicketMapper ticketMapper;
     private static final Set<String> ALLOWED_STATUSES = Set.of("OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED");
     private final UserMapper userMapper;
@@ -50,15 +49,6 @@ public class TicketServiceImpl implements TicketService {
 
         // Normalize priority values so downstream filtering can rely on consistent data.
         return priority.trim().toUpperCase();
-    }
-    @Override
-    public List<TicketVO> listMyTickets() {
-        Long currentUserId = CurrentUserUtil.requireCurrentUserId();
-
-        return ticketMapper.findByCreatedBy(currentUserId)
-                .stream()
-                .map(this::convertToTicketVO)
-                .toList();
     }
 
     private TicketVO convertToTicketVO(Ticket ticket) {
@@ -132,16 +122,6 @@ public class TicketServiceImpl implements TicketService {
 
         // Assigning a ticket moves it into active processing.
         ticketMapper.assignTicket(id, ticketAssignDTO.getAssignedTo());
-    }
-    @Override
-    public List<TicketVO> listAssignedToMe() {
-        Long currentUserId = CurrentUserUtil.requireCurrentUserId();
-
-        // Use assigned_to so support users can focus on tickets assigned to them.
-        return ticketMapper.findByAssignedTo(currentUserId)
-                .stream()
-                .map(this::convertToTicketVO)
-                .toList();
     }
     @Override
     public void resolveTicket(Long id) {

@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { getAdminUser, getAdminUsers, updateAdminUserAccess } from '../api/admin';
+import { useI18n } from '../i18n/LanguageContext';
 
 const PAGE_SIZE = 20;
 
@@ -26,6 +27,7 @@ const formatDate = (value) => {
 };
 
 function AdminUserManagement() {
+  const { t } = useI18n();
   const currentUser = (() => {
     try {
       return JSON.parse(localStorage.getItem('aegiscloud_user') || '{}');
@@ -157,7 +159,7 @@ function AdminUserManagement() {
         <form className="userSearch" onSubmit={applySearch}>
           <Search size={17} />
           <input value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Search name, username, or email" aria-label="Search users" />
-          <button type="submit">Search</button>
+          <button type="submit">{t('搜索', 'Search')}</button>
         </form>
         <label className="userFilter">
           <span>Role</span>
@@ -274,7 +276,12 @@ function AdminUserManagement() {
             <button type="button" className="userConfirmClose" aria-label="Close confirmation" onClick={() => setConfirmOpen(false)} disabled={saving}><X size={17} /></button>
             <span className="userConfirmIcon"><ShieldCheck size={21} /></span>
             <h3 id="user-confirm-title">Confirm access change</h3>
-            <p>Update <strong>{selected.email}</strong> to <strong>{draft.role}</strong> with <strong>{draft.status === 1 ? 'active' : 'disabled'}</strong> access? Their existing sessions will be revoked immediately.</p>
+            <p>
+              {t(
+                <>确认将 <strong>{selected.email}</strong> 的角色更新为 <strong>{draft.role}</strong>，访问状态设为 <strong>{draft.status === 1 ? '启用' : '已禁用'}</strong>？该账号现有登录会话将立即失效。</>,
+                <>Update <strong>{selected.email}</strong> to <strong>{draft.role}</strong> with <strong>{draft.status === 1 ? 'active' : 'disabled'}</strong> access? Their existing sessions will be revoked immediately.</>,
+              )}
+            </p>
             <div><button type="button" onClick={() => setConfirmOpen(false)} disabled={saving}>Cancel</button><button type="button" onClick={saveAccess} disabled={saving}>{saving ? 'Saving…' : 'Confirm change'}</button></div>
           </section>
         </div>

@@ -6,7 +6,6 @@ import java.util.List;
 
 @Data
 public class PageVO<T> {
-
     private List<T> items;
     private int page;
     private int size;

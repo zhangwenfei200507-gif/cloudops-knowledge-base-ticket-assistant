@@ -24,7 +24,6 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 public final class UploadedTextExtractor {
-
     private static final Set<String> SUPPORTED_EXTENSIONS = Set.of("txt", "md", "pdf", "docx");
     private static final int MAX_EXTRACTED_TEXT_CHARS = 1_000_000;
     private static final int MAX_PDF_PAGES = 1_000;
@@ -215,7 +214,6 @@ public final class UploadedTextExtractor {
     }
 
     private static final class LimitedTextWriter extends Writer {
-
         private final int maxChars;
         private final StringBuilder content = new StringBuilder();
 

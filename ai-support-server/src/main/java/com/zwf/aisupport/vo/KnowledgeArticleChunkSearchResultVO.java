@@ -4,7 +4,6 @@ import lombok.Data;
 
 @Data
 public class KnowledgeArticleChunkSearchResultVO {
-
     private Long chunkId;
     private Long articleId;
     private String articleTitle;

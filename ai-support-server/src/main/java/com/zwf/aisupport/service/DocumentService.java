@@ -1,7 +1,6 @@
 package com.zwf.aisupport.service;
 
 import com.zwf.aisupport.dto.DocumentChunkUpdateDTO;
-import com.zwf.aisupport.vo.DocumentCategoryStatsVO;
 import com.zwf.aisupport.vo.DocumentChunkAdminVO;
 import com.zwf.aisupport.vo.DocumentChunkVO;
 import com.zwf.aisupport.vo.DocumentSearchResultVO;
@@ -12,7 +11,6 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
 
 public interface DocumentService {
-
     KnowledgeDocumentVO upload(MultipartFile file, String category);
 
     PageVO<KnowledgeDocumentVO> listDocuments(String keyword, String category, String status, Integer page, Integer size);
@@ -35,6 +33,4 @@ public interface DocumentService {
     List<DocumentSearchResultVO> searchChunks(String keyword);
 
     void archive(Long documentId);
-
-    List<DocumentCategoryStatsVO> getCategoryStats();
 }

@@ -1,13 +1,14 @@
 import React, { useRef, useState } from 'react';
 import {
   ArrowDown, ArrowRight, BookOpen, Check, CircleAlert, Copy, ExternalLink, FileText, LogOut, Paperclip,
-  Search, Server, Ticket, X,
+  Search, Server, ThumbsDown, ThumbsUp, Ticket, X,
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { askAiQuestion } from './api/admin';
-import { createSupportTicket } from './api/support';
+import { createSupportTicket, submitAnswerFeedback } from './api/support';
 import { CloudOpsMark } from './SignIn';
+import { LanguageSwitch, useI18n } from './i18n/LanguageContext';
 
 const suggestions = [
   { icon: Server, label: 'Investigate an incident', question: 'How should I investigate an increase in API 5xx errors after a deploy?' },
@@ -67,8 +68,8 @@ function SupportEvidence({ answer, unavailable }) {
                 <span className="supportEvidenceIndex">{index + 1}</span>
                 <div>
                   <small>{sourceLabels[source.sourceType] || 'Reference'}{source.sourceDomain && ` · ${source.sourceDomain}`}</small>
-                  {sourceUrl ? <a href={sourceUrl} target="_blank" rel="noreferrer">{title} <ExternalLink size={13} aria-hidden="true" /></a> : <strong>{title}</strong>}
-                  {source.previewContent && <p>{source.previewContent}</p>}
+                  {sourceUrl ? <a data-no-i18n="true" href={sourceUrl} target="_blank" rel="noreferrer">{title} <ExternalLink size={13} aria-hidden="true" /></a> : <strong data-no-i18n="true">{title}</strong>}
+                  {source.previewContent && <p data-no-i18n="true">{source.previewContent}</p>}
                 </div>
               </li>
             );
@@ -130,6 +131,7 @@ function TicketDraft({ question, onClose, onCreated }) {
 }
 
 export default function SupportWorkspace({ user, onSignOut }) {
+  const { t } = useI18n();
   const name = user.displayName || user.username || 'Workspace user';
   const [question, setQuestion] = useState('');
   const [file, setFile] = useState(null);
@@ -139,11 +141,11 @@ export default function SupportWorkspace({ user, onSignOut }) {
   const [requestError, setRequestError] = useState('');
   const [fileError, setFileError] = useState('');
   const [copyStatus, setCopyStatus] = useState('');
+  const [feedbackState, setFeedbackState] = useState({ status: '', value: '', message: '' });
   const [submitting, setSubmitting] = useState(false);
   const fileInput = useRef(null);
   const questionInput = useRef(null);
   const posting = useRef(false);
-
 
   const openQuestion = (text) => {
     setQuestion(text);
@@ -159,6 +161,7 @@ export default function SupportWorkspace({ user, onSignOut }) {
     setSubmitting(true);
     setRequestError('');
     setCopyStatus('');
+    setFeedbackState({ status: '', value: '', message: '' });
     setResult(null);
     setTicketSent(false);
     try {
@@ -200,6 +203,24 @@ export default function SupportWorkspace({ user, onSignOut }) {
     }
   };
 
+  const sendFeedback = async (value) => {
+    const logId = result?.answer?.questionLogId;
+    if (!logId || feedbackState.status === 'submitting') return;
+    setFeedbackState({ status: 'submitting', value, message: '' });
+    try {
+      await submitAnswerFeedback(logId, value);
+      setFeedbackState({
+        status: 'saved',
+        value,
+        message: value === 'USEFUL'
+          ? t('已标记为有帮助，知识整理 Agent 将结合反馈自动评估归档。', 'Marked helpful. The Knowledge Curation Agent will re-evaluate and archive this answer automatically.')
+          : t('已记录负反馈，若该条知识已自动归档将会标注风险供核查。', 'Feedback recorded. Any auto-published knowledge from this answer will be flagged for review or rollback.'),
+      });
+    } catch (error) {
+      setFeedbackState({ status: 'error', value: '', message: error.message });
+    }
+  };
+
   const answer = result?.answer;
   const unavailable = Boolean(answer && (!answer.answer?.trim() || [answer.answerMode, answer.sourceType].some((value) => String(value).toUpperCase() === 'NONE')));
   const answerLabel = answerLabels[answer?.answerMode] || sourceLabels[answer?.sourceType];
@@ -233,7 +254,7 @@ export default function SupportWorkspace({ user, onSignOut }) {
       <header className="supportTopbar">
         <div className="supportTopbarInner">
           <div className="supportBrand"><CloudOpsMark /><strong>CloudOps</strong><span>Support workspace</span></div>
-          <div className="supportAccount"><span className="supportAvatar" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span><span>{name}</span><button type="button" onClick={onSignOut} aria-label="Sign out" title="Sign out"><LogOut size={18} /></button></div>
+          <div className="supportAccount"><LanguageSwitch /><span className="supportAvatar" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span><span>{name}</span><button type="button" onClick={onSignOut} aria-label="Sign out" title="Sign out"><LogOut size={18} /></button></div>
         </div>
       </header>
       <div className="supportMain">
@@ -264,7 +285,31 @@ export default function SupportWorkspace({ user, onSignOut }) {
                   </div>
                   {copyStatus && <p className="supportCopyStatus" role="status">{copyStatus}</p>}
                   <div className="supportMarkdown"><ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{answer.answer || (unavailable ? 'The assistant could not find enough evidence to answer this question.' : '')}</ReactMarkdown></div>
-                  {answer.createdTicketId && <div className="supportTicketSent" role="status"><Check size={20} aria-hidden="true" /><strong>Support ticket #{answer.createdTicketId} created</strong></div>}
+                  {!unavailable && answer.questionLogId && (
+                    <div className="supportFeedbackRow">
+                      <span>{t('这条回答是否准确有帮助？', 'Was this answer accurate and helpful?')}</span>
+                      <div className="supportFeedbackButtons">
+                        <button
+                          type="button"
+                          className={feedbackState.value === 'USEFUL' ? 'active' : ''}
+                          disabled={feedbackState.status === 'submitting'}
+                          onClick={() => sendFeedback('USEFUL')}
+                        >
+                          <ThumbsUp size={14} aria-hidden="true" /> {t('有帮助', 'Helpful')}
+                        </button>
+                        <button
+                          type="button"
+                          className={feedbackState.value === 'NOT_USEFUL' ? 'active negative' : ''}
+                          disabled={feedbackState.status === 'submitting'}
+                          onClick={() => sendFeedback('NOT_USEFUL')}
+                        >
+                          <ThumbsDown size={14} aria-hidden="true" /> {t('需改进', 'Needs fix')}
+                        </button>
+                      </div>
+                      {feedbackState.message && <small className={`supportFeedbackMsg ${feedbackState.status}`}>{feedbackState.message}</small>}
+                    </div>
+                  )}
+                  {answer.createdTicketId && <div className="supportTicketSent" role="status"><Check size={20} aria-hidden="true" /><strong>{`Support ticket #${answer.createdTicketId} created`}</strong></div>}
                 </div>
                 <div className="supportNext">
                   <p>{unavailable ? 'Add context or send the issue to support.' : 'Still investigating?'}</p>

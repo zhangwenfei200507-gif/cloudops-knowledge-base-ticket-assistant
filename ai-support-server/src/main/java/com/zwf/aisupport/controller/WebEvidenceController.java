@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/admin/web-evidence")
 public class WebEvidenceController {
-
     private final WebEvidenceService webEvidenceService;
 
     public WebEvidenceController(WebEvidenceService webEvidenceService) {

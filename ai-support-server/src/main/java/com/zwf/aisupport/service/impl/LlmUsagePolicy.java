@@ -12,7 +12,6 @@ import java.util.stream.Collectors;
 
 @Component
 public class LlmUsagePolicy {
-
     private static final Set<String> DIRECT_FALLBACK_DOMAIN_TERMS = Set.of(
             "cloudops", "kubernetes", "docker", "container", "postgres", "postgresql", "redis",
             "jwt", "token", "spring security", "oauth", "oidc", "login", "auth", "database",

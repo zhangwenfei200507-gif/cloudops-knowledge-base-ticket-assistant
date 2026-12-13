@@ -13,7 +13,6 @@ import java.util.List;
 
 @Mapper
 public interface KnowledgeArticleChunkMapper {
-
     @Insert("""
             insert into knowledge_article_chunks (
                 article_id,

@@ -21,7 +21,6 @@ import java.util.Map;
 
 @Service
 public class KnowledgeLibraryMaintenanceServiceImpl implements KnowledgeLibraryMaintenanceService {
-
     private static final String MAINTENANCE_SOURCE = "Knowledge Library Maintenance";
 
     private final KnowledgeArticleMapper knowledgeArticleMapper;

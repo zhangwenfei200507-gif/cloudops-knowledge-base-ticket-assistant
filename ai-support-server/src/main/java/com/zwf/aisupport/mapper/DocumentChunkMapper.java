@@ -14,7 +14,6 @@ import java.util.List;
 
 @Mapper
 public interface DocumentChunkMapper {
-
     @Insert("""
             insert into document_chunks (document_id, chunk_index, content, status)
             values (#{documentId}, #{chunkIndex}, #{content}, 'ACTIVE')

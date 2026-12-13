@@ -12,7 +12,6 @@ import java.util.regex.Pattern;
 
 @Component
 public class AiQueryUnderstandingService {
-
     private static final Pattern WORD_SPLIT_PATTERN = Pattern.compile("[^a-z0-9+#./_-]+");
     private static final Pattern QUESTION_TASK_SPLIT_PATTERN = Pattern.compile(
             "\\?+|;+|\\band\\s+(?=(what|why|how|when|should|does|do|is|are|can)\\b)",
@@ -65,7 +64,8 @@ public class AiQueryUnderstandingService {
             "spring", "git", "github", "docker", "kubernetes", "postgresql", "postgres", "redis", "jwt",
             "oauth", "authentication", "authorization", "security", "container", "storage",
             "cache", "queue", "kafka", "rabbitmq", "terraform", "aws", "azure", "gcp", "incident",
-            "outage", "ticket", "support", "knowledge", "rag", "embedding", "model", "ai", "artificial intelligence", "machine learning", "deep learning"
+            "outage", "ticket", "support", "knowledge", "rag", "embedding", "model", "ai", "artificial intelligence", "machine learning", "deep learning",
+            "数据库", "缓存", "容器", "镜像", "集群", "微服务", "接口", "服务器", "网络", "运维", "鉴权", "认证", "令牌", "连接池", "日志", "监控", "告警", "工单", "回滚", "故障", "排查", "部署", "内存", "线程", "死锁", "索引", "大模型", "知识库"
     );
 
     public AiQueryPlan analyze(String question) {
@@ -123,12 +123,21 @@ public class AiQueryUnderstandingService {
     }
 
     private boolean containsScopeTerm(String text, String term) {
-        if (term.contains(" ")) {
+        if (term.contains(" ") || containsChinese(term)) {
             return text.contains(term);
         }
         return Pattern.compile("(?<![a-z0-9])" + Pattern.quote(term) + "(?![a-z0-9])")
                 .matcher(text)
                 .find();
+    }
+
+    private boolean containsChinese(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.UnicodeScript.of(value.charAt(i)) == Character.UnicodeScript.HAN) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public List<String> extractSearchTerms(String question) {

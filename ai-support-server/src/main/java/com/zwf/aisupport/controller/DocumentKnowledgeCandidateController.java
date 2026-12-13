@@ -12,7 +12,6 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/admin/document-knowledge-candidates")
 public class DocumentKnowledgeCandidateController {
-
     private final DocumentKnowledgeCandidateService candidateService;
 
     public DocumentKnowledgeCandidateController(DocumentKnowledgeCandidateService candidateService) {

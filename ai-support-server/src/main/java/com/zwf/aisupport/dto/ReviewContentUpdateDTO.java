@@ -6,7 +6,6 @@ import lombok.Data;
 
 @Data
 public class ReviewContentUpdateDTO {
-
     @NotBlank(message = "Title cannot be blank")
     @Size(max = 180, message = "Title cannot exceed 180 characters")
     private String title;

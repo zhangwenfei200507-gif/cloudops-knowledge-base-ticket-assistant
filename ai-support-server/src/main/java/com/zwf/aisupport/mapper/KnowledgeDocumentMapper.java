@@ -8,7 +8,6 @@ import java.util.List;
 
 @Mapper
 public interface KnowledgeDocumentMapper {
-
     @Insert("""
             insert into documents (
                 original_filename, content_type, file_size, category, uploaded_by, status
@@ -113,9 +112,6 @@ public interface KnowledgeDocumentMapper {
         where id = #{id}
         """)
     void archive(Long id);
-
-    @Select("select count(*) from documents where status = 'ACTIVE'")
-    Long countActiveDocuments();
 
     @Select("""
         select coalesce(category, 'Uncategorized') as category,

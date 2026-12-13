@@ -4,7 +4,6 @@ import java.util.List;
 
 /** Provider boundary for web search. Retrieval and evidence cleaning stay outside the provider. */
 public interface WebSearchProvider {
-
     String name();
 
     ProviderResult search(String query, int limit);

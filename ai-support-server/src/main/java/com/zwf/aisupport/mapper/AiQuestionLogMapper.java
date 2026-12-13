@@ -7,7 +7,6 @@ import java.util.List;
 
 @Mapper
 public interface AiQuestionLogMapper {
-
     @Insert("""
         insert into ai_question_logs (
             user_id,
@@ -86,13 +85,8 @@ public interface AiQuestionLogMapper {
             #{createdTicketId}
         )
         """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
     void insert(AiQuestionLog aiQuestionLog);
-    @Select("""
-            select * from ai_question_logs
-            where user_id = #{userId}
-            order by created_time desc
-            """)
-    List<AiQuestionLog> findByUserId(Long userId);
 
     @Select("""
             select * from ai_question_logs
@@ -210,18 +204,6 @@ public interface AiQuestionLogMapper {
     @Select("select count(*) from ai_question_logs")
     Long countAll();
 
-    @Select("select count(*) from ai_question_logs where created_ticket_id is not null")
-    Long countCreatedTickets();
-
-    @Select("select count(*) from ai_question_logs where feedback = 'USEFUL'")
-    Long countUsefulFeedback();
-
-    @Select("select count(*) from ai_question_logs where feedback = 'NOT_USEFUL'")
-    Long countNotUsefulFeedback();
-
-    @Select("select count(*) from ai_question_logs where feedback is null")
-    Long countPendingFeedback();
-
     @Select("""
     select * from ai_question_logs
     where source_type = 'NONE'
@@ -239,29 +221,15 @@ public interface AiQuestionLogMapper {
                               @Param("sourceArticleId") Long sourceArticleId,
                               @Param("sourceTitle") String sourceTitle);
 
-
-    @Select("select count(*) from ai_question_logs where source_type = 'NONE'")
-    Long countKnowledgeGaps();
-
-    @Select("select count(*) from ai_question_logs where source_type in ('DOCUMENT', 'ARTICLE')")
-    Long countAnsweredByInternalKnowledge();
-
-    @Select("select count(*) from ai_question_logs where source_type = 'DOCUMENT'")
-    Long countAnsweredByDocument();
-
-    @Select("select count(*) from ai_question_logs where source_type = 'ARTICLE'")
-    Long countAnsweredByArticle();
-
-    @Select("select count(*) from ai_question_logs where source_type = 'NONE'")
-    Long countUnansweredQuestions();
-
     @Select("""
         select * from ai_question_logs
-        where source_type in ('NONE', 'WEB', 'LLM', 'ARTICLE', 'DOCUMENT')
+        where source_type in ('WEB', 'LLM', 'DOCUMENT', 'ARTICLE')
           and (
-              source_type in ('NONE', 'WEB', 'LLM')
-              or feedback = 'NOT_USEFUL'
+              source_type in ('WEB', 'LLM')
+              or (answer_engine = 'LLM' and source_type = 'DOCUMENT')
+              or feedback = 'USEFUL'
           )
+          and coalesce(feedback, '') <> 'NOT_USEFUL'
         order by created_time desc
         limit #{limit}
         """)

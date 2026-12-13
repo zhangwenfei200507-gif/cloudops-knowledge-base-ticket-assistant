@@ -7,7 +7,6 @@ import java.time.LocalDateTime;
 
 @Data
 public class WebEvidenceSourceVO {
-
     private Long id;
     private String title;
     private String url;

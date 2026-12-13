@@ -6,7 +6,6 @@ import java.time.LocalDateTime;
 
 @Data
 public class KnowledgeArticleChunk {
-
     private Long id;
     private Long articleId;
     private Integer chunkIndex;

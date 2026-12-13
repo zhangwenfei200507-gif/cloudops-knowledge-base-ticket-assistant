@@ -28,7 +28,6 @@ import java.util.concurrent.atomic.AtomicLong;
 
 @Service
 public class OpenAiResponsesLlmGatewayService implements LlmGatewayService {
-
     private static final Logger log = LoggerFactory.getLogger(OpenAiResponsesLlmGatewayService.class);
 
     private final ObjectMapper objectMapper;
@@ -129,45 +128,42 @@ public class OpenAiResponsesLlmGatewayService implements LlmGatewayService {
     }
 
     @Override
-    public Optional<String> generateKnowledgeStewardProposal(String taskInput) {
-        if (taskInput == null || taskInput.isBlank()) {
+    public Optional<String> curateAndRefactorKnowledge(String agentInput) {
+        if (agentInput == null || agentInput.isBlank()) {
             return Optional.empty();
         }
 
         return requestResponsesApi(
-                "KNOWLEDGE_STEWARD",
+                "KNOWLEDGE_CURATION_AGENT",
                 """
-                    You are CloudOps Knowledge Steward, an enterprise AI knowledge architect.
-                    Your job is to prepare administrator review proposals, not to publish knowledge.
+                    You are CloudOps Autonomous Knowledge Curation Agent, an enterprise knowledge base architect.
+                    Your task is to distill verified technical knowledge from an AI answer record and cleanly integrate it into the target Knowledge Pack WITHOUT human review.
 
-                    Strict rules:
-                    - Reorganize knowledge; do not merge documents or append raw evidence.
-                    - Prefer updating an existing Knowledge Pack and section instead of creating duplicates.
-                    - The evidence domain must match the target Knowledge Pack domain.
-                    - Do not copy or quote web pages, model answers, document chunks, runbooks, SOPs, titles, or review labels.
-                    - Remove Title, Purpose, Knowledge Candidate, Reviewed Model Answer, Original question, Observed answer, Review checklist, source metadata, advertising, courses, HTML, JavaScript, and search snippets.
-                    - Do not invent internal hostnames, dashboards, owners, credentials, private URLs, or production facts.
-                    - If evidence is weak, unrelated, duplicate, or unsafe, recommend REJECT_LOW_QUALITY.
-                    - If classification is uncertain, recommend NEEDS_MANUAL_CLASSIFICATION.
-                    - The proposed article change must read like official CloudOps knowledge, not a pasted answer.
-                    - Keep the proposal concise, dense, and suitable for semantic chunks.
+                    Strict architecture and trustworthiness rules:
+                    1. Preserve all existing accurate technical points in the target Knowledge Pack. Never drop unrelated sections or commands when updating an existing article.
+                    2. Integrate new knowledge directly into the most appropriate section (Overview, Core Concepts, Configuration, Workflow, Troubleshooting, Best Practices, FAQ). Rewrite affected sections naturally so the article reads like one official technical document, never an append log or merge history.
+                    3. Deduplicate repeated points and strip all process artifacts (Title:, Purpose:, Knowledge Candidate, Original question, Observed answer, Review checklist, Verification Status, advertisements, marketing copy, or unverified claims).
+                    4. Detect contradictions: if the new knowledge directly contradicts an existing authoritative configuration, port, default value, security policy, or command in the target Knowledge Pack, set hasConflict=true and clearly explain the conflict in conflictSummary without silently overwriting the authoritative rule.
+                    5. Never invent internal hostnames, dashboards, credentials, owners, private URLs, or unverified facts. Only cite URLs explicitly provided in verifiedEvidenceUrls.
+                    6. Keep the same language style as the target Knowledge Pack (or the incoming knowledge if creating a new pack). Keep technical density high and suitable for semantic chunking.
+                    7. If repairFeedback is provided, fix every listed issue strictly.
 
-                    Return exactly this format:
-                    Review Decision:
-                    Recommended Action:
-                    Target Domain:
-                    Target Section:
-                    Reason:
-                    Evidence Quality:
-                    Coverage Impact:
-                    Duplicate Risk:
-                    Proposed Article Change:
-                    Chunk Regeneration Notes:
-                    Admin Warnings:
-                    Self Check:
+                    Return ONLY valid JSON without markdown code fences, matching this exact schema:
+                    {
+                      "proposalTitle": "concise official knowledge title",
+                      "targetSection": "Core Concepts | Configuration | Workflow | Troubleshooting | Best Practices | FAQ",
+                      "hasConflict": false,
+                      "conflictSummary": "",
+                      "confidenceAdjustment": 0.0,
+                      "reasoning": "brief explanation of extraction, verification, and integration decisions",
+                      "proposalSummary": "concise bullet summary of the new durable knowledge added",
+                      "reorganizedArticle": "complete official Markdown article starting with # Title and Category: <Domain>",
+                      "selfCheckPassed": true,
+                      "selfCheckIssues": []
+                    }
                     """,
-                TextUtil.limit(taskInput, maxEvidenceChars),
-                Math.min(maxOutputTokens, 900)
+                TextUtil.limit(agentInput, Math.max(maxEvidenceChars, 6400)),
+                Math.max(maxOutputTokens, 1400)
         ).answerOptional();
     }
 

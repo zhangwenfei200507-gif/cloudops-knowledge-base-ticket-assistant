@@ -9,7 +9,6 @@ import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface OAuthIdentityMapper {
-
     @Select("""
             select id, user_id, provider, provider_subject
             from user_oauth_identities

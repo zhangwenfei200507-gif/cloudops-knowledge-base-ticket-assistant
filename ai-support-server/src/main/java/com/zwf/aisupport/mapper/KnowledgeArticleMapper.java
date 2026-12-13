@@ -8,7 +8,6 @@ import java.util.List;
 
 @Mapper
 public interface KnowledgeArticleMapper {
-
     @Insert("""
         insert into knowledge_articles (title, content, category, created_by, status)
         values (#{title}, #{content}, #{category}, #{createdBy}, #{status})
@@ -98,7 +97,4 @@ public interface KnowledgeArticleMapper {
         order by article_count desc
         """)
     List<KnowledgeCategoryStatsVO> countPublishedArticlesByCategory();
-
-    @Select("select count(*) from knowledge_articles where status = 'PUBLISHED'")
-    Long countPublishedArticles();
 }

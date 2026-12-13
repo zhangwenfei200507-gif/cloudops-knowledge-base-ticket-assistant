@@ -17,7 +17,6 @@ public record LlmGenerationResult(String answer,
                                   String requestStatus,
                                   LlmErrorCategory errorCategory,
                                   String safeErrorMessage) {
-
     public Optional<String> answerOptional() {
         return Optional.ofNullable(answer).filter(value -> !value.isBlank());
     }

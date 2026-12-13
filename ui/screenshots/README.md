@@ -1,25 +1,16 @@
-# CloudOps UI screenshot gallery
+# CloudOps UI 界面展示图库
 
-The captures show the redesigned React frontend at desktop and mobile sizes using synthetic API responses. They are visual demonstrations; sign-in, database persistence, external-web evidence, and provider-backed responses are not represented as production-connected flows.
+以下 10 张核心高清截图基于最新精简后的 React 19 + Vite 前端与合成演示数据自动采集，集中展示**默认简体中文 + 全站中英自由切换（文章正文保持原文）**、**自主知识整理 Agent 免审高可信归档控制台**、**修复溢出后的文件提取候选与外部证据队列**以及**支持工作台与权限管理界面**（不包含任何真实生产数据、凭据或 API Key）。
 
-| Flow or page | Screenshot | What it shows |
+| 模块 / 流程 | 截图 | 展示内容 |
 | --- | --- | --- |
-| Sign in | [Offline state](01-sign-in-offline.png), [available state](02-sign-in-online.png) | Auth entry and explicit service availability feedback. |
-| Support | [Workspace start](03-support-start.png), [grounded answer](04-support-answer.png), [insufficient evidence](05-support-insufficient.png) | Search-first support flow, cited answer layout, and evidence-limited response. |
-| Ticket escalation | [Draft review](06-support-ticket-draft.png), [created confirmation](07-support-ticket-created.png) | User-reviewed title and priority before submission, then the confirmed result. |
-| Admin overview | [Operations overview](08-admin-overview.png) | Admin landing page and operational status. |
-| Support mobile | [Mobile workspace](09-support-mobile.png) | Narrow-screen support experience. |
-| Admin assistant | [Assistant](10-admin-assistant.png) | Admin question and answer surface. |
-| Knowledge | [Knowledge articles](11-admin-knowledge.png) | Searchable knowledge inventory. |
-| Sources | [Source inventory](12-admin-sources.png) | Source collection and status. |
-| Review | [Steward queue](13-admin-review-steward.png), [file review](14-admin-review-files.png), [web evidence](15-admin-web-evidence.png) | Moderation and evidence review states. |
-| AI activity | [Activity log](16-admin-ai-activity.png) | Auditable assistant activity. |
-| Knowledge gaps | [Gap queue](17-admin-gaps.png) | Unanswered questions requiring follow-up. |
-| Tickets | [Ticket queue](18-admin-tickets.png) | Admin ticket status and assignments. |
-| Users | [User management](19-admin-users.png) | Role-aware account administration. |
-| Settings | [Admin settings](20-admin-settings.png) | Configuration surface. |
-| Detail and edit | [Knowledge pack](21-admin-pack-detail.png), [article](22-admin-article-detail.png), [edit pack](23-admin-pack-edit.png), [edit article](24-admin-article-edit.png) | Detail and edit states for knowledge content. |
-| Documents | [Document detail](25-admin-document-detail.png), [document chunks](26-admin-document-chunks.png) | Uploaded document and extracted chunk inspection. |
-| Admin mobile | [Mobile navigation](27-admin-mobile-navigation.png) | Compact admin navigation. |
-
-All listed files are PNG captures in this directory. Demonstration content uses synthetic records and credentials; no real support data or API keys are included.
+| 登录入口 | [登录页](01-sign-in.png) | 全中文 OAuth 登录入口、服务在线状态与右上角 `中 / EN` 全局语言切换按钮。 |
+| 用户支持工作台 | [有据回答与反馈](02-support-answer.png) | 运维故障提问、内部知识引用依据明细，以及联动自主整理 Agent 的「有帮助 / 需改进」反馈闭环。 |
+| 工单升级 | [依据不足与工单草稿](03-support-ticket-escalation.png) | 证据不足时的明确提示与用户确认后提交的支持工单草稿。 |
+| 运营总览 | [管理控制台总览](04-admin-overview.png) | 核心运营指标、待处理工单、知识盲区、领域覆盖度、服务健康状态与顶栏 `中 / EN` 切换。 |
+| 自主知识整理 Agent | [Agent 控制台](05-admin-autonomous-agent.png) | 免人工审核高可信归档统计、自动入库 / 安全隔离列表、综合可信分、跨源交叉核验外链、4 步工具与质检轨迹及一键回滚。 |
+| 文件提取候选 | [文件提取候选队列](06-admin-file-candidates.png) | 紧凑无溢出的双栏筛选视图与融合重构知识预览。 |
+| 外部证据 | [外部证据队列](07-admin-web-evidence.png) | 权威网页来源与 AI 兜底候选的清晰区分及来源核验详情。 |
+| AI 活动分析 | [AI 活动与日志](08-admin-ai-activity.png) | 问题意图分布、引用覆盖率、幻觉风险占比与实时问答日志明细。 |
+| 知识包详情 | [知识包阅读页](09-admin-knowledge-pack.png) | 中文化管理界面与保持技术原文不误翻的知识包正文视图。 |
+| 用户与权限 | [用户与权限管理](10-admin-users.png) | OAuth 账号角色、绑定登录源与访问控制详情面板。 |

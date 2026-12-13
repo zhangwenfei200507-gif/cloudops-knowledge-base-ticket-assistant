@@ -9,7 +9,6 @@ import java.util.List;
 
 @Component
 public class KnowledgeClassificationStage {
-
     public KnowledgeClassification classify(String fallbackDomain, String title, String content) {
         String combined = title + " " + content;
         String domain = KnowledgeCategoryResolver.infer(fallbackDomain, combined);

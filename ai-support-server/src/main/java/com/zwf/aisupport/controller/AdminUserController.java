@@ -17,7 +17,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/admin/users")
 public class AdminUserController {
-
     private final AdminUserService adminUserService;
 
     public AdminUserController(AdminUserService adminUserService) {

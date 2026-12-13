@@ -6,7 +6,6 @@ import java.time.LocalDateTime;
 
 @Data
 public class DocumentChunk {
-
     private Long id;
     private Long documentId;
     private Integer chunkIndex;

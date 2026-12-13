@@ -7,21 +7,16 @@ import java.util.List;
 
 @Data
 public class AdminOperationsCenterVO {
-
     private String title;
-    private String subtitle;
     private EnvironmentStatusVO environment;
     private List<ServiceHealthVO> serviceHealth;
     private List<MetricCardVO> metrics;
     private KnowledgeCoreVO knowledgeCore;
-    private IngestionPipelineVO ingestionPipeline;
     private ExternalEvidenceVO externalEvidence;
     private ReasoningLayerVO reasoningLayer;
     private KnowledgeGapLoopVO knowledgeGapLoop;
     private TicketEscalationVO ticketEscalation;
-    private AnswerAnalyticsVO answerAnalytics;
     private ModelSearchControlsVO modelSearchControls;
-    private String adminTip;
 
     @Data
     public static class EnvironmentStatusVO {
@@ -66,28 +61,6 @@ public class AdminOperationsCenterVO {
     public static class TrustedSourcesVO {
         private Long domainCount;
         private Integer coveragePercent;
-    }
-
-    @Data
-    public static class IngestionPipelineVO {
-        private List<PipelineStepVO> steps;
-        private List<IngestionJobVO> recentJobs;
-    }
-
-    @Data
-    public static class PipelineStepVO {
-        private String name;
-        private String status;
-    }
-
-    @Data
-    public static class IngestionJobVO {
-        private String document;
-        private String type;
-        private String status;
-        private Long chunks;
-        private Long embeddings;
-        private String timeAgo;
     }
 
     @Data
@@ -167,23 +140,6 @@ public class AdminOperationsCenterVO {
         private String createdAgo;
         private String owner;
         private String sla;
-    }
-
-    @Data
-    public static class AnswerAnalyticsVO {
-        private Integer usefulnessPercent;
-        private Long usefulCount;
-        private Long partiallyUsefulCount;
-        private Long notUsefulCount;
-        private BigDecimal coverageTrend;
-        private List<CategoryQuestionVO> topCategoriesByQuestions;
-    }
-
-    @Data
-    public static class CategoryQuestionVO {
-        private String category;
-        private Long questionCount;
-        private Integer percent;
     }
 
     @Data

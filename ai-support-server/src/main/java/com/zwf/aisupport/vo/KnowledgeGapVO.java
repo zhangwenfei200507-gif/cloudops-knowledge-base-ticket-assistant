@@ -6,7 +6,6 @@ import java.time.LocalDateTime;
 
 @Data
 public class KnowledgeGapVO {
-
     private Long logId;
     private Long userId;
     private String question;

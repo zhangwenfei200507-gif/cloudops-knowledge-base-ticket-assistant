@@ -7,7 +7,6 @@ import java.util.List;
 
 @Data
 public class KnowledgeLibraryRebuildResultVO {
-
     private int articlesRewritten;
     private int duplicateArticlesArchived;
     private int documentsProcessed;

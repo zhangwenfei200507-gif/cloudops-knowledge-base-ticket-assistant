@@ -15,7 +15,6 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 @Configuration
 public class SecurityConfig {
-
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final OAuthLoginSuccessHandler oauthLoginSuccessHandler;
     private final OAuthLoginFailureHandler oauthLoginFailureHandler;

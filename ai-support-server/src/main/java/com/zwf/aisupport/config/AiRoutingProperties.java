@@ -6,7 +6,6 @@ import org.springframework.stereotype.Component;
 @Component
 @ConfigurationProperties(prefix = "app.ai.routing")
 public class AiRoutingProperties {
-
     private boolean groundedSynthesisEnabled = true;
     private boolean directFallbackEnabled = true;
     private String groundedSynthesisSourceTypes = "ARTICLE,DOCUMENT,WEB";

@@ -15,7 +15,6 @@ import java.util.Locale;
 
 @Service
 public class AdminUserServiceImpl implements AdminUserService {
-
     private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int MAX_PAGE_SIZE = 100;
     private static final int MAX_KEYWORD_LENGTH = 120;

@@ -18,7 +18,6 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.io.IOException;
 @Component
 public class OAuthLoginSuccessHandler implements AuthenticationSuccessHandler {
-
     private static final Logger log = LoggerFactory.getLogger(OAuthLoginSuccessHandler.class);
 
     private final OAuthAuthenticationService authenticationService;

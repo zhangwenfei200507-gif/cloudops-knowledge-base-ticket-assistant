@@ -8,7 +8,6 @@ import java.util.List;
 
 @Component
 public class SemanticChunkManagementStage {
-
     private static final int TARGET_CHUNK_TOKENS = 800;
     private static final int APPROX_CHARS_PER_TOKEN = 4;
 

@@ -4,6 +4,7 @@ import com.zwf.aisupport.common.result.Result;
 import com.zwf.aisupport.service.KnowledgeStewardService;
 import com.zwf.aisupport.vo.KnowledgeArticleVO;
 import com.zwf.aisupport.vo.KnowledgeStewardRunVO;
+import com.zwf.aisupport.vo.KnowledgeStewardSummaryVO;
 import com.zwf.aisupport.vo.KnowledgeStewardTaskVO;
 import com.zwf.aisupport.vo.PageVO;
 import org.springframework.web.bind.annotation.*;
@@ -11,16 +12,25 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/admin/knowledge-steward")
 public class KnowledgeStewardController {
-
     private final KnowledgeStewardService knowledgeStewardService;
 
     public KnowledgeStewardController(KnowledgeStewardService knowledgeStewardService) {
         this.knowledgeStewardService = knowledgeStewardService;
     }
 
+    @GetMapping("/summary")
+    public Result<KnowledgeStewardSummaryVO> getSummary() {
+        return Result.success(knowledgeStewardService.getSummary());
+    }
+
     @PostMapping("/run")
     public Result<KnowledgeStewardRunVO> run(@RequestParam(required = false) Integer limit) {
         return Result.success(knowledgeStewardService.run(limit));
+    }
+
+    @PostMapping("/logs/{logId}/curate")
+    public Result<KnowledgeStewardTaskVO> curateQuestionLog(@PathVariable Long logId) {
+        return Result.success(knowledgeStewardService.curateQuestionLog(logId));
     }
 
     @GetMapping("/tasks")
@@ -37,6 +47,16 @@ public class KnowledgeStewardController {
     public Result<KnowledgeStewardTaskVO> updateTask(@PathVariable Long id,
                                                      @RequestBody KnowledgeStewardTaskVO updateVO) {
         return Result.success(knowledgeStewardService.updateTask(id, updateVO));
+    }
+
+    @PostMapping("/tasks/{id}/reverify")
+    public Result<KnowledgeStewardTaskVO> reverify(@PathVariable Long id) {
+        return Result.success(knowledgeStewardService.reverify(id));
+    }
+
+    @PostMapping("/tasks/{id}/rollback")
+    public Result<KnowledgeStewardTaskVO> rollback(@PathVariable Long id) {
+        return Result.success(knowledgeStewardService.rollback(id));
     }
 
     @PostMapping("/tasks/{id}/approve")

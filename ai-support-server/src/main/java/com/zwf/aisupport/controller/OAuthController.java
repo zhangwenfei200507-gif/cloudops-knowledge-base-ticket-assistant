@@ -16,7 +16,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/auth/oauth")
 public class OAuthController {
-
     private final OAuthProperties properties;
     private final OAuthAuthenticationService authenticationService;
 

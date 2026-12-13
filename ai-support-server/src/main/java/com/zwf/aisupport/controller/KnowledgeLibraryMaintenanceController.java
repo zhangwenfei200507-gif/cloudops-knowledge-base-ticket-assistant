@@ -8,7 +8,6 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/admin/knowledge-maintenance")
 public class KnowledgeLibraryMaintenanceController {
-
     private final KnowledgeLibraryMaintenanceService maintenanceService;
 
     public KnowledgeLibraryMaintenanceController(KnowledgeLibraryMaintenanceService maintenanceService) {

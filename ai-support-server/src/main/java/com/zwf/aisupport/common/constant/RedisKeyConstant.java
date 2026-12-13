@@ -1,7 +1,6 @@
 package com.zwf.aisupport.common.constant;
 
 public class RedisKeyConstant {
-
     private RedisKeyConstant() {
     }
 

@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { exchangeOAuthCode, getOAuthProviders } from './api/auth';
 import SignIn, { CloudOpsMark } from './SignIn';
+import { LanguageProvider } from './i18n/LanguageContext';
 import './styles.css';
 import './cloudops.css';
 
@@ -214,4 +215,8 @@ function App() {
   return <SignIn providers={providers} apiState={apiState} loadingProvider={loadingProvider} notice={notice} onSignIn={startSignIn} onRetry={checkConnection} />;
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(
+  <LanguageProvider>
+    <App />
+  </LanguageProvider>,
+);

@@ -6,7 +6,6 @@ import lombok.Data;
 
 @Data
 public class TicketCreateDTO {
-
     @NotBlank(message = "Title cannot be blank")
     @Size(max = 100, message = "Title cannot exceed 100 characters")
     private String title;

@@ -6,7 +6,6 @@ import java.time.LocalDateTime;
 
 @Data
 public class LlmGatewayStatusVO {
-
     private boolean configured;
     private String provider;
     private String model;

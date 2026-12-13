@@ -6,7 +6,6 @@ import java.time.LocalDateTime;
 
 @Data
 public class AiRetrievalStageVO {
-
     private String stage;
     private String status;
     private LocalDateTime startedAt;
