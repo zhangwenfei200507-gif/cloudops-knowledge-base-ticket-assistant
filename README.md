@@ -1,5 +1,12 @@
 # CloudOps Knowledge Base & Ticket Assistant
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-zwf--kb.duckdns.org-16a34a)](https://zwf-kb.duckdns.org)
+
+## 在线访问（Live Demo）
+
+- **在线访问网址**：https://zwf-kb.duckdns.org（支持 GitHub / Google OAuth 登录，完整包含混合 RAG 问答、自主知识整理 Agent、工单协同与中英双语切换）
+- **在线时段**：每日 **08:00–18:00（UTC+8）** 自动开机运行。
+
 ## 项目概览
 
 CloudOps 是一款面向云运维支持场景的全栈智能知识库与工单协同系统，集成了内部知识包检索、文档语义分块、可信外部证据验证、**自主知识整理 Agent（高可信免审自动归档）**、工单升级流转与全站中英双语切换能力。
