@@ -5,7 +5,6 @@
 ## 在线访问（Live Demo）
 
 - **在线访问网址**：https://zwf-kb.duckdns.org（支持 GitHub / Google OAuth 登录，完整包含混合 RAG 问答、自主知识整理 Agent、工单协同与中英双语切换）
-- **在线时段**：每日 **08:00–18:00（UTC+8）** 自动开机运行。
 
 ## 项目概览
 
