@@ -53,7 +53,7 @@ public class OpenAiResponsesLlmGatewayService implements LlmGatewayService {
     public OpenAiResponsesLlmGatewayService(ObjectMapper objectMapper,
                                             @Value("${app.llm.openai.api-key:}") String apiKey,
                                             @Value("${app.llm.openai.base-url:https://api.openai.com/v1}") String baseUrl,
-                                            @Value("${app.llm.openai.model:gpt-5-nano}") String model,
+                                            @Value("${app.llm.openai.model:gpt-6-luna}") String model,
                                             @Value("${app.llm.openai.max-evidence-chars:4800}") int maxEvidenceChars,
                                             @Value("${app.llm.openai.max-source-chars:1200}") int maxSourceChars,
                                             @Value("${app.llm.openai.max-output-tokens:700}") int maxOutputTokens,
@@ -206,7 +206,7 @@ public class OpenAiResponsesLlmGatewayService implements LlmGatewayService {
 
     private boolean supportsReasoningControl() {
         String normalizedModel = model == null ? "" : model.trim().toLowerCase(java.util.Locale.ROOT);
-        return normalizedModel.startsWith("gpt-5") || normalizedModel.startsWith("o");
+        return normalizedModel.startsWith("gpt-5") || normalizedModel.startsWith("gpt-6") || normalizedModel.startsWith("o");
     }
 
     private String normalizeReasoningEffort(String value) {
